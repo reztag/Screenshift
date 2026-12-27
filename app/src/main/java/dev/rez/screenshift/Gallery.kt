@@ -8,17 +8,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -27,154 +31,515 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 fun date(ms: Long, pattern: String = "d MMM yyyy, HH:mm:ss"): String =
     if (ms <= 0L) "Unknown date" else DateTimeFormatter.ofPattern(pattern)
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
+private const val FIRST_DENSITY = 3
+private const val LAST_DENSITY = 6
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
     val root = requireNotNull(s.root)
-    val selected = s.selected.isNotEmpty()
+    val selectedItems = remember(s.items, s.selected) { s.items.filter { it.key in s.selected } }
+    val selected = selectedItems.isNotEmpty()
+    val allMarked = selected && selectedItems.all { it.key in s.org.trash }
+    val allowMove = s.access == Access.Full
     var menu by remember { mutableStateOf(false) }
+    var densityMenu by remember { mutableStateOf(false) }
     var folder by rememberSaveable(root) { mutableStateOf<String?>(null) }
+    var tags by rememberSaveable(root) { mutableStateOf(arrayListOf<String>()) }
+    var query by rememberSaveable(root) { mutableStateOf("") }
+    var searchOpen by rememberSaveable(root) { mutableStateOf(false) }
+    var tagPicker by remember { mutableStateOf(false) }
+    var datePicker by remember { mutableStateOf(false) }
+    var fromDate by rememberSaveable(root) { mutableStateOf<Long?>(null) }
+    var toDate by rememberSaveable(root) { mutableStateOf<Long?>(null) }
     var preview by rememberSaveable(root) { mutableStateOf<String?>(null) }
+    var columns by remember(root) { mutableIntStateOf(s.org.columns.coerceIn(FIRST_DENSITY, LAST_DENSITY)) }
     val grid = rememberLazyGridState()
-    val counts = remember(s.items, root) { s.items.groupingBy { it.path }.eachCount() }
+    val focus = LocalFocusManager.current
+    val goToTop = { grid.requestScrollToItem(0) }
+    val counts = remember(s.items) { s.items.groupingBy { it.path }.eachCount() }
     val filters = remember(counts, folder, root) {
-        listOf(null, root.path) + (counts.keys + listOfNotNull(folder) - root.path).sorted()
+        listOf(null, root.path) + (counts.keys + listOfNotNull(folder) - root.path)
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
-    val visible = remember(s.items, folder) {
-        if (folder == null) s.items else s.items.filter { it.path == folder }
+    val tagCounts = remember(s.items, s.org.tags, folder) {
+        s.items.asSequence().filter { folder == null || it.path == folder }
+            .flatMap { s.org.tags[it.key].orEmpty().asSequence() }
+            .groupingBy { it }.eachCount()
     }
-    val current = remember(s.items, preview) { s.items.find { it.key == preview } }
-    BackHandler(selected || folder != null) {
-        if (selected) vm.clear() else { folder = null; grid.requestScrollToItem(0) }
+    val matchingFolders = remember(counts, query, root) {
+        val term = query.trim()
+        if (term.isEmpty()) emptyList() else counts.keys
+            .filter { root.label(it).contains(term, ignoreCase = true) }
+            .sortedBy { root.label(it).lowercase() }
     }
+    val matchingTags = remember(tagCounts, query) {
+        val term = query.trim().removePrefix("#")
+        if (term.isEmpty()) emptyList() else tagCounts.keys
+            .filter { it.contains(term, ignoreCase = true) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val dateBounds = remember(fromDate, toDate) {
+        val zone = ZoneId.systemDefault()
+        fun localStart(utcDay: Long, nextDay: Boolean): Long {
+            val day = Instant.ofEpochMilli(utcDay).atZone(ZoneOffset.UTC).toLocalDate()
+            return (if (nextDay) day.plusDays(1) else day).atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        fromDate?.let { localStart(it, false) } to toDate?.let { localStart(it, true) }
+    }
+    val visible = remember(s.items, s.org.tags, folder, query, tags, dateBounds) {
+        val term = query.trim()
+        val (start, end) = dateBounds
+        if (folder == null && term.isEmpty() && tags.isEmpty() && start == null && end == null) s.items
+        else s.items.filter { shot ->
+            val applied = s.org.tags[shot.key].orEmpty()
+            (folder == null || shot.path == folder) &&
+                (tags.isEmpty() || applied.containsAll(tags)) &&
+                (start == null || shot.time >= start) &&
+                (end == null || (shot.time > 0 && shot.time < end)) &&
+                (term.isEmpty() || shot.name.contains(term, ignoreCase = true) ||
+                    root.label(shot.path).contains(term, ignoreCase = true) ||
+                    applied.any { it.contains(term.removePrefix("#"), ignoreCase = true) })
+        }
+    }
+    val hasSearch = query.isNotBlank() || tags.isNotEmpty() || fromDate != null
+    val clearSearch = {
+        query = ""
+        tags = arrayListOf()
+        fromDate = null
+        toDate = null
+        focus.clearFocus()
+        goToTop()
+    }
+    val openFolder: (String?) -> Unit = { path ->
+        folder = path
+        goToTop()
+    }
+    LaunchedEffect(s.org.columns) {
+        columns = s.org.columns.coerceIn(FIRST_DENSITY, LAST_DENSITY)
+    }
+    LaunchedEffect(s.filter) {
+        val requested = s.filter ?: return@LaunchedEffect
+        clearSearch()
+        if (requested.startsWith("#")) {
+            folder = null
+            tags = arrayListOf(requested.removePrefix("#"))
+            searchOpen = true
+        } else {
+            folder = requested
+        }
+        vm.consumeFilter()
+    }
+    BackHandler(selected || searchOpen || folder != null) {
+        when {
+            selected -> vm.clear()
+            searchOpen -> { clearSearch(); searchOpen = false }
+            else -> openFolder(null)
+        }
+    }
+
     val c = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-      Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Screenshift", style = MaterialTheme.typography.headlineLarge)
-                Text("${visible.size} images  ·  ${root.path.trimEnd('/')}", color = c.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (s.report != null) FilledTonalIconButton({ vm.showReport(true) }) {
-                Icon(painterResource(R.drawable.history), "Last move report")
-            }
-            Box {
-                FilledTonalIconButton({ menu = true }, shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Rounded.MoreVert, "Options")
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (selected) "${selectedItems.size} selected" else "Screenshift",
+                        style = MaterialTheme.typography.headlineLarge, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    val location = folder?.let(root::label) ?: "All screenshots"
+                    Text(if (selected) location else "$location  ·  ${visible.size}",
+                        color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(22.dp)) {
-                    DropdownMenuItem({ Text("Change screenshot folder") }, { menu = false; vm.refresh(true) },
-                        leadingIcon = { Icon(painterResource(R.drawable.folder), null) })
-                    DropdownMenuItem({ Text("Refresh gallery") }, { menu = false; vm.refresh() },
-                        leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
-                    DropdownMenuItem({ Text("Photo permissions") }, { menu = false; settings() },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) })
+                Box {
+                    FilledTonalIconButton({ densityMenu = true }, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Rounded.List, "Grid density")
+                    }
+                    DropdownMenu(densityMenu, { densityMenu = false }) {
+                        (FIRST_DENSITY..LAST_DENSITY).forEach { n ->
+                            DropdownMenuItem({ Text("$n columns") }, {
+                                columns = n
+                                vm.columns(n)
+                                densityMenu = false
+                            }, leadingIcon = {
+                                if (n == columns) Icon(Icons.Rounded.Check, "Current density")
+                                else Spacer(Modifier.size(24.dp))
+                            })
+                        }
+                    }
+                }
+                Box {
+                    FilledTonalIconButton({ menu = true }, shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Rounded.MoreVert, "Gallery options")
+                    }
+                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp)) {
+                        if (s.report != null) DropdownMenuItem({ Text("Last move report") }, {
+                            menu = false
+                            vm.showReport(true)
+                        }, leadingIcon = { Icon(painterResource(R.drawable.history), null) })
+                        DropdownMenuItem({ Text("Change screenshot folder") }, { menu = false; vm.refresh(true) },
+                            leadingIcon = { Icon(painterResource(R.drawable.folder), null) })
+                        DropdownMenuItem({ Text("Refresh gallery") }, { menu = false; vm.refresh() },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
+                        DropdownMenuItem({ Text("Photo permissions") }, { menu = false; settings() },
+                            leadingIcon = { Icon(Icons.Rounded.Lock, null) })
+                    }
                 }
             }
-        }
-        if (s.access == Access.Selected) LimitedAccess(ask, settings)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-            items(filters, key = { it ?: "all" }) { path ->
-                val label = if (path == null) "All" else root.label(path)
-                FolderFilter(label, path == folder, path == null, path == filters.last(),
-                    counts[path] ?: if (path == null) s.items.size else 0) {
-                    folder = path
-                    grid.requestScrollToItem(0)
+            if (s.access == Access.Selected) LimitedAccess(ask, settings)
+            if (searchOpen) {
+                SearchControls(
+                    query = query,
+                    updateQuery = { query = it; goToTop() },
+                    close = { clearSearch(); searchOpen = false },
+                    openTags = { focus.clearFocus(); tagPicker = true },
+                    openDates = { focus.clearFocus(); datePicker = true },
+                    tags = tags,
+                    removeTag = { tags = ArrayList(tags - it); goToTop() },
+                    dateStart = dateBounds.first,
+                    dateEnd = toDate?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    },
+                    clearDates = { fromDate = null; toDate = null; goToTop() },
+                    tagMatches = matchingTags,
+                    folderMatches = matchingFolders,
+                    root = root,
+                    folderCounts = counts,
+                    tagCounts = tagCounts,
+                    chooseTag = {
+                        tags = ArrayList((tags + it).distinct())
+                        query = ""
+                        focus.clearFocus()
+                        goToTop()
+                    },
+                    chooseFolder = {
+                        query = ""
+                        focus.clearFocus()
+                        openFolder(it)
+                    }
+                )
+            } else {
+                Surface(
+                    onClick = { searchOpen = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                    shape = CircleShape,
+                    color = c.surfaceContainerHigh
+                ) {
+                    Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Search, null, tint = c.onSurfaceVariant)
+                        Text("Search screenshots", color = c.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
-        }
-        if (visible.isEmpty() && !s.loading) {
-            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Emblem(Modifier.size(86.dp)) { Icon(painterResource(R.drawable.folder), null, Modifier.size(36.dp)) }
-                Text("No images here", Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
-                if (folder != null) ActionButton({ folder = null }) { Text("See all screenshots") }
-                else TextButton({ vm.refresh(true) }) { Text("Choose folder") }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
+            ) {
+                items(filters, key = { it ?: "all" }) { path ->
+                    FolderFilter(path?.let(root::label) ?: "All", path == folder, path == null,
+                        path == filters.last(), counts[path] ?: 0) { openFolder(path) }
+                }
             }
-        } else if (visible.isNotEmpty()) {
-            val haptic = LocalHapticFeedback.current
-            Timeline(visible, grid, s.access == Access.Full && !selected) {
-                LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize(), state = grid,
-                    contentPadding = PaddingValues(bottom = if (selected) 100.dp else 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(visible, key = { it.key }) { item ->
-                        val checked = item.key in s.selected
-                        val inset by animateDpAsState(if (checked) 7.dp else 0.dp,
-                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
-                        Box(Modifier.aspectRatio(1f).semantics { this.selected = checked }
-                            .background(if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .combinedClickable(
-                                onClick = { if (selected) vm.select(item) else preview = item.key },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    if (s.access == Access.Full) vm.select(item) else preview = item.key
-                                })) {
-                            AsyncImage(model = item.uri, contentDescription = item.name,
-                                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                                    .padding(inset.coerceAtLeast(0.dp))
-                                    .clip(RoundedCornerShape(3.dp + inset.coerceAtLeast(0.dp) * 2)))
-                            if (checked) Emblem(Modifier.padding(3.dp).size(28.dp)) {
-                                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
+            if (visible.isEmpty() && !s.loading) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Emblem(Modifier.size(80.dp)) {
+                        if (hasSearch) Icon(Icons.Rounded.Search, null, Modifier.size(34.dp))
+                        else Icon(painterResource(R.drawable.folder), null, Modifier.size(34.dp))
+                    }
+                    Text(if (hasSearch) "No matching screenshots" else "No screenshots here",
+                        Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
+                    if (hasSearch) TextButton(clearSearch) { Text("Reset search") }
+                    if (folder != null) TextButton({ openFolder(null) }) { Text("See all screenshots") }
+                    else if (!hasSearch) TextButton({ vm.refresh(true) }) { Text("Choose folder") }
+                }
+            } else if (visible.isNotEmpty()) {
+                val haptic = LocalHapticFeedback.current
+                val latestColumns by rememberUpdatedState(columns)
+                Timeline(visible, grid) { dragging ->
+                    LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
+                        .pointerInput(root) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                var value = latestColumns
+                                var factor = 1f
+                                var pinched = false
+                                var changed = false
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pointers = event.changes.count { it.pressed }
+                                    if (pointers >= 2) {
+                                        pinched = true
+                                        factor *= event.calculateZoom()
+                                        val next = when {
+                                            factor > 1.20f -> (value - 1).coerceAtLeast(FIRST_DENSITY)
+                                            factor < 0.83f -> (value + 1).coerceAtMost(LAST_DENSITY)
+                                            else -> value
+                                        }
+                                        if (next != value) {
+                                            value = next
+                                            columns = next
+                                            changed = true
+                                            factor = 1f
+                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        }
+                                    }
+                                    if (pinched) event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                                if (changed) vm.columns(value)
                             }
+                        }, state = grid,
+                        contentPadding = PaddingValues(bottom = if (selected) 92.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(visible, key = { it.key }) { item ->
+                            Thumbnail(item, item.key in s.selected, item.key in s.org.trash, dragging,
+                                open = {
+                                    if (selected) vm.select(item) else {
+                                        focus.clearFocus()
+                                        preview = item.key
+                                    }
+                                },
+                                select = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.select(item)
+                                })
                         }
                     }
                 }
             }
         }
-      }
-      AnimatedVisibility(visible = selected, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-          enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-          exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }) {
-          SelectionTools(s.selected.size, vm::clear) { vm.destinations(true) }
-      }
+        AnimatedVisibility(visible = selected, modifier = Modifier.align(Alignment.BottomCenter)
+            .padding(horizontal = 6.dp, vertical = 12.dp),
+            enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+            exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
+        ) {
+            SelectionTools(
+                clear = vm::clear,
+                move = if (allowMove) ({ vm.destinations(true) }) else null,
+                tag = { vm.editTags(selectedItems) },
+                mark = { vm.mark(selectedItems, !allMarked) },
+                marked = allMarked,
+                review = { vm.reviewSelected(selectedItems) }
+            )
+        }
     }
-    if (current != null) {
-        Dialog({ preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton({ preview = null }) { Icon(Icons.Rounded.Close, "Close") }
-                    Text(current.name, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                AsyncImage(current.uri, current.name, Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
-                Surface(color = c.surfaceContainerHigh, shape = RoundedCornerShape(30.dp)) {
-                  Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(date(current.time, "d MMM yyyy  ·  HH:mm"), style = MaterialTheme.typography.titleMedium)
-                        Text(root.label(current.path), color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (s.access == Access.Full) ActionButton({
-                        preview = null
-                        vm.select(current)
-                        vm.destinations(true)
-                    }) { Text("Move") }
-                  }
+
+    val start = remember(visible, preview) { visible.indexOfFirst { it.key == preview } }
+    if (start >= 0) {
+        ScreenshotViewer(
+            items = visible,
+            initialPage = start,
+            root = root,
+            tags = s.org.tags,
+            marked = s.org.trash,
+            close = { preview = null },
+            move = if (allowMove) ({ item ->
+                preview = null
+                vm.select(item)
+                vm.destinations(true)
+            }) else null,
+            editTags = { vm.editTags(listOf(it)) },
+            mark = { item, marked -> vm.mark(listOf(item), marked) },
+            compare = { item -> preview = null; vm.compare(item) }
+        )
+    }
+    if (tagPicker) {
+        GalleryTagPicker(tagCounts.keys.sortedWith(String.CASE_INSENSITIVE_ORDER), tags,
+            close = { tagPicker = false },
+            toggle = {
+                tags = ArrayList(if (it in tags) tags - it else tags + it)
+                goToTop()
+            })
+    }
+    if (datePicker) {
+        GalleryDatePicker(fromDate, toDate, close = { datePicker = false }) { startDay, endDay ->
+            fromDate = startDay
+            toDate = endDay
+            datePicker = false
+            goToTop()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: Boolean,
+                      open: () -> Unit, select: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val inset by animateDpAsState(if (checked) 6.dp else 0.dp,
+        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
+    Box(Modifier.aspectRatio(1f).semantics { this.selected = checked }
+        .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
+        .combinedClickable(onClick = open, onLongClick = select, onLongClickLabel = "Select screenshot")) {
+        run {
+            val padding = inset.coerceAtLeast(0.dp)
+            AsyncImage(item.uri, item.name, Modifier.fillMaxSize().padding(padding)
+                .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
+        }
+        if (checked) Emblem(Modifier.align(Alignment.TopStart).padding(3.dp).size(26.dp)) {
+            Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+        }
+        if (marked) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = CircleShape,
+            color = c.errorContainer) {
+            Icon(Icons.Rounded.Delete, "Pending deletion", Modifier.padding(4.dp).size(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun SearchControls(
+    query: String,
+    updateQuery: (String) -> Unit,
+    close: () -> Unit,
+    openTags: () -> Unit,
+    openDates: () -> Unit,
+    tags: List<String>,
+    removeTag: (String) -> Unit,
+    dateStart: Long?,
+    dateEnd: Long?,
+    clearDates: () -> Unit,
+    tagMatches: List<String>,
+    folderMatches: List<String>,
+    root: Root,
+    folderCounts: Map<String, Int>,
+    tagCounts: Map<String, Int>,
+    chooseTag: (String) -> Unit,
+    chooseFolder: (String) -> Unit
+) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(value = query, onValueChange = updateQuery, singleLine = true,
+        placeholder = { Text("Filename, collection or tag") },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = {
+            IconButton({ if (query.isEmpty()) close() else updateQuery("") }) {
+                Icon(Icons.Rounded.Close, if (query.isEmpty()) "Close search" else "Clear query")
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = CircleShape, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically, contentPadding = PaddingValues(horizontal = 16.dp)) {
+        item {
+            AssistChip(onClick = openTags, label = { Text("Tags") },
+                leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)) })
+        }
+        item {
+            val range = dateStart?.let { start ->
+                dateEnd?.takeIf { it != start }?.let { end ->
+                    "${date(start, "d MMM yy")} – ${date(end, "d MMM yy")}"
+                } ?: date(start, "d MMM yyyy")
+            }
+            InputChip(selected = range != null, onClick = if (range == null) openDates else clearDates,
+                label = { Text(range ?: "Date range") },
+                leadingIcon = { Icon(Icons.Rounded.DateRange, null, Modifier.size(16.dp)) },
+                trailingIcon = if (range == null) null else {
+                    { Icon(Icons.Rounded.Close, "Clear date range", Modifier.size(16.dp)) }
+                })
+        }
+        items(tags, key = { "tag:$it" }) {
+            InputChip(selected = true, onClick = { removeTag(it) }, label = { Text("#$it") },
+                trailingIcon = { Icon(Icons.Rounded.Close, "Remove $it filter", Modifier.size(16.dp)) })
+        }
+    }
+    if (folderMatches.isNotEmpty() || tagMatches.isNotEmpty()) {
+        LazyRow(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp)) {
+            if (folderMatches.isNotEmpty()) item { SearchGroupLabel("Collections") }
+            items(folderMatches, key = { "collection:$it" }) {
+                SuggestionChip({ chooseFolder(it) }, { Text("${root.label(it)} · ${folderCounts[it] ?: 0}") })
+            }
+            if (tagMatches.isNotEmpty()) item { SearchGroupLabel("Tags") }
+            items(tagMatches, key = { "match:$it" }) {
+                SuggestionChip({ chooseTag(it) }, { Text("#$it · ${tagCounts[it] ?: 0}") })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchGroupLabel(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+}
+
+@Composable
+private fun GalleryTagPicker(available: List<String>, active: List<String>, close: () -> Unit,
+                             toggle: (String) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val tags = remember(available, active, query) {
+        (active + available).distinct().filter { it.contains(query.trim().removePrefix("#"), ignoreCase = true) }
+    }
+    Panel("Filter by tags", close) {
+        OutlinedTextField(query, { query = it }, placeholder = { Text("Find a tag") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = CircleShape,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+        if (tags.isEmpty()) Text(if (available.isEmpty()) "No tags yet" else "No matching tags",
+            Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            items(tags, key = { it }) { tag ->
+                val checked = tag in active
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .toggleable(checked, role = Role.Checkbox, onValueChange = { toggle(tag) })
+                    .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(checked, onCheckedChange = null)
+                    Text("#$tag", style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
+        ActionButton(close, Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text("Done")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GalleryDatePicker(start: Long?, end: Long?, close: () -> Unit, apply: (Long?, Long?) -> Unit) {
+    val state = rememberDateRangePickerState(initialSelectedStartDateMillis = start,
+        initialSelectedEndDateMillis = end)
+    DatePickerDialog(onDismissRequest = close,
+        confirmButton = {
+            TextButton(onClick = {
+                apply(state.selectedStartDateMillis, state.selectedEndDateMillis ?: state.selectedStartDateMillis)
+            }, enabled = state.selectedStartDateMillis != null) { Text("Apply") }
+        },
+        dismissButton = { TextButton(close) { Text("Cancel") } }) {
+        DateRangePicker(state, modifier = Modifier.fillMaxWidth().heightIn(max = 490.dp))
     }
 }
 
@@ -189,12 +554,12 @@ private fun FolderFilter(label: String, active: Boolean, first: Boolean, last: B
     val end = if (last) 26.dp else radius.coerceAtLeast(0.dp)
     val background by animateColorAsState(if (active) c.primary else c.surfaceContainerHigh,
         MaterialTheme.motionScheme.fastEffectsSpec(), label = "Filter fill")
-    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(start, end, end, start))
+    Row(Modifier.heightIn(min = 42.dp).clip(RoundedCornerShape(start, end, end, start))
         .background(background).selectable(active, role = Role.RadioButton, onClick = choose)
-        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val ink = if (active) c.onPrimary else c.onSurfaceVariant
-        if (active) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = ink)
+        if (active) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = ink)
         Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
         if (!first) Text(count.toString(), color = ink, style = MaterialTheme.typography.bodySmall)
     }
@@ -202,18 +567,26 @@ private fun FolderFilter(label: String, active: Boolean, first: Boolean, last: B
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SelectionTools(count: Int, clear: () -> Unit, move: () -> Unit) {
-    HorizontalFloatingToolbar(expanded = true, contentPadding = PaddingValues(7.dp),
+private fun SelectionTools(clear: () -> Unit, move: (() -> Unit)?, tag: () -> Unit, mark: () -> Unit,
+                           marked: Boolean, review: () -> Unit) {
+    HorizontalFloatingToolbar(expanded = true, contentPadding = PaddingValues(5.dp),
         colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(clear) { Icon(Icons.Rounded.Close, "Clear selection") }
-            Text("$count selected", Modifier.padding(start = 2.dp, end = 16.dp).weight(1f, fill = false),
-                style = MaterialTheme.typography.titleMedium)
-            ActionButton(move) {
-                Icon(painterResource(R.drawable.folder), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Move")
+            if (move != null) IconButton(move) {
+                Icon(painterResource(R.drawable.folder), "Move selected")
+            }
+            IconButton(tag) { Icon(Icons.Rounded.Edit, "Edit tags for selected") }
+            IconButton(mark) {
+                Icon(if (marked) Icons.Rounded.Check else Icons.Rounded.Delete,
+                    if (marked) "Unmark selected for deletion" else "Mark selected for deletion")
+            }
+            ActionButton(review) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Review")
             }
         }
     }
 }
+

@@ -34,6 +34,7 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 
 class ScreenshiftApp : Application(), SingletonImageLoader.Factory {
+    val store by lazy { OrganizationStore(this) }
     override fun newImageLoader(context: android.content.Context) = ImageLoader.Builder(context)
         .memoryCache { MemoryCache.Builder().maxSizeBytes(64L * 1024 * 1024).build() }
         .diskCache(null)
@@ -67,6 +68,21 @@ class MainActivity : ComponentActivity() {
                 val write = rememberLauncherForActivityResult(StartIntentSenderForResult()) {
                     model.onAuthorization(it.resultCode == RESULT_OK)
                 }
+                val trash = rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+                    model.trashResult(it.resultCode == RESULT_OK)
+                }
+                val backup = rememberLauncherForActivityResult(CreateDocument("application/json")) {
+                    it?.let(model::export)
+                }
+                val restore = rememberLauncherForActivityResult(OpenDocument()) {
+                    it?.let(model::importBackup)
+                }
+                LaunchedEffect(model) {
+                    for (action in model.requests) {
+                        if (action == "backup") backup.launch("Screenshift-${java.time.LocalDate.now()}.json")
+                        else restore.launch(arrayOf("application/json", "text/plain"))
+                    }
+                }
                 var requested by rememberSaveable { mutableStateOf(false) }
                 val ask = { requested = true; access.launch(readPermissions()) }
                 val settings = {
@@ -80,26 +96,28 @@ class MainActivity : ComponentActivity() {
                                 BackHandler(s.root != null) { model.refresh(false) }
                                 FolderPicker(s, model, ask, settings)
                             }
-                            s.root != null -> Gallery(s, model, ask, settings)
+                            s.root != null -> key(s.root) { Home(s, model, ask, settings) }
                             else -> LoadingIndicator(Modifier.align(Alignment.Center))
                         }
                         if (s.loading && s.root != null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
+                }
+                s.nearby?.let { Nearby(s, model, it) }
+                if (s.editing.isNotEmpty()) TagEditor(s, model, s.editing)
+                s.restoring?.let { RestorePanel(it, model) }
+                if (s.trashBatch.isNotEmpty() && !s.awaiting) {
+                    val cancel = { model.trashResult(false) }
+                    AlertDialog(onDismissRequest = cancel, title = { Text("Move to Android trash?") },
+                        text = { Text("${s.trashBatch.size} verified images will go to trash. You can recover them from your gallery until Android empties the trash.") },
+                        dismissButton = { TextButton(cancel) { Text("Cancel") } },
+                        confirmButton = { ActionButton({ model.trash { trash.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Move to trash") } })
                 }
                 if (s.destinationOpen && s.root != null) DestinationPicker(s, model)
                 if (s.plan != null && !s.awaiting) ConfirmMove(s.plan!!, { model.destinations(true) }) {
                     model.authorize { write.launch(IntentSenderRequest.Builder(it).build()) }
                 }
                 if (s.showingReport && s.report != null) ReportDialog(s.report!!) { model.showReport(false) }
-                s.activity?.let { label ->
-                    AlertDialog(onDismissRequest = {}, confirmButton = {}, text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LoadingIndicator(Modifier.size(26.dp))
-                            Spacer(Modifier.width(18.dp))
-                            Text(label)
-                        }
-                    })
-                }
+                s.activity?.let { BusyPanel(it, s.progress) }
                 s.message?.let { message ->
                     AlertDialog(onDismissRequest = model::dismissMessage, text = { Text(message) },
                         confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK") } })

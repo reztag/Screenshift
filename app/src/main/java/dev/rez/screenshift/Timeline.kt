@@ -35,7 +35,7 @@ fun monthIndex(items: List<Shot>): Map<YearMonth?, Int> {
 }
 
 @Composable
-fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boolean, content: @Composable () -> Unit) {
+fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, content: @Composable (Boolean) -> Unit) {
     val months = remember(items) { monthIndex(items) }
     val years = remember(months) {
         months.entries.filter { it.key != null }.distinctBy { it.key!!.year }
@@ -57,11 +57,11 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boole
             }
         }
         Spacer(Modifier.weight(1f))
-        if (showHint) Text("Hold to select", Modifier.padding(end = 10.dp),
+        Text("Hold to select", Modifier.padding(end = 10.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-        content()
+        content(drag != null && !slow)
         val track = (maxHeight - 56.dp).coerceAtLeast(0.dp)
         if (track > 0.dp && (grid.canScrollForward || grid.canScrollBackward || drag != null)) {
             val offset = drag ?: if (!grid.canScrollForward) 1f else top.toFloat() / items.size
@@ -88,7 +88,7 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boole
                         fontWeight = FontWeight.Bold)
                 }
             }
-            // Preview dates from metadata. Only load the final thumbnail page on release.
+            // Coalesce to the next layout frame, including during a drag.
             val latestOffset by rememberUpdatedState(offset)
             Box(Modifier.align(Alignment.TopEnd).offset((-8).dp, position).size(48.dp, 56.dp)
                 .pointerInput(items, track) {
@@ -114,6 +114,7 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boole
                         lastTime = change.uptimeMillis
                         start = (start + delta / length).coerceIn(0f, 1f)
                         drag = start
+                        grid.requestScrollToItem((items.lastIndex * start).roundToInt())
                     }
                 }) {
                 Surface(Modifier.align(Alignment.TopEnd).size(34.dp, 56.dp),
