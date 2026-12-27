@@ -29,6 +29,8 @@ private val lilac = Color(0xffc6b5ff)
 private val apricot = Color(0xffffb079)
 private val citron = Color(0xffdef591)
 
+internal val LocalAccentPreview = staticCompositionLocalOf<MutableState<Int?>?> { null }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScreenshiftTheme(
@@ -38,19 +40,21 @@ fun ScreenshiftTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val accentPreview = remember { mutableStateOf<Int?>(null) }
+    val activeHue = accentPreview.value ?: hue
     val baseColors = when {
-        wallpaper && hue == null && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
-        else -> darkColorScheme(
+        wallpaper && activeHue == null && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
+        else -> remember { darkColorScheme(
             primary = lilac, onPrimary = ink, primaryContainer = Color(0xff493884),
             onPrimaryContainer = Color(0xffe9dfff), tertiary = citron, onTertiary = Color(0xff263403),
             tertiaryContainer = Color(0xff39491d), onTertiaryContainer = citron,
             surface = Color(0xff141319), surfaceContainer = Color(0xff23212d)
-        )
+        ) }
     }
-    val palette = remember(baseColors, hue, black) {
-        val colors = if (hue == null) baseColors else {
+    val palette = remember(baseColors, activeHue, black) {
+        val colors = if (activeHue == null) baseColors else {
             fun tone(light: Float, saturation: Float = .62f, shift: Int = 0) =
-                Color.hsl(((hue + shift) % 360).toFloat(), saturation, light)
+                Color.hsl(((activeHue + shift) % 360).toFloat(), saturation, light)
             baseColors.copy(
                 primary = tone(.81f), onPrimary = tone(.15f),
                 primaryContainer = tone(.30f,.45f), onPrimaryContainer = tone(.93f),
@@ -70,14 +74,17 @@ fun ScreenshiftTheme(
         base.copy(
             displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-1.6).sp),
             headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1.2).sp),
+            headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-.85).sp),
             headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
             titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
             bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
         )
     }
-    MaterialExpressiveTheme(colorScheme = palette, typography = type,
-        motionScheme = MotionScheme.expressive(), content = content)
+    CompositionLocalProvider(LocalAccentPreview provides accentPreview) {
+        MaterialExpressiveTheme(colorScheme = palette, typography = type,
+            motionScheme = MotionScheme.expressive(), content = content)
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

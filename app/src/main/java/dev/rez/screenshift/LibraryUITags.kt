@@ -53,7 +53,7 @@ internal fun LibraryTags(s: GalleryState, vm: GalleryViewModel, query: String, u
         LibrarySearch(query, updateQuery, "Find tags", Modifier.weight(1f))
         FilledIconButton({ create = true }, enabled = canManage) { Icon(Icons.Rounded.Add, "Create tag") }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = libraryScrollPadding,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (matches.isEmpty()) item {
             Text(if (query.isBlank()) "Create tags to find related screenshots across collections." else "No matching tags.",

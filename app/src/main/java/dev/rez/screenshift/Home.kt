@@ -27,6 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -91,7 +94,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     viewer = ViewerSession(pool.shuffled(), 0, null)
                 }
             }
-            composable("Library") { Box(Modifier.padding(bottom = 90.dp)) { LibraryScreen(s, vm) } }
+            composable("Library") { LibraryScreen(s, vm) }
         }
         AnimatedVisibility(s.selected.isEmpty() && !(route == "Organize" && s.org.review.active),
             modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -132,32 +135,39 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                         }
                     } finally { gliding = false }
                 }) {
-                if (glass) {
-                    Box(Modifier.matchParentSize().graphicsLayer {
-                        val radius = 18.dp.toPx()
-                        renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
+                    var barSize by remember { mutableStateOf(IntSize.Zero) }
+                    val density = LocalDensity.current.density
+                    val effect = remember(barSize, density) {
+                        if (barSize == IntSize.Zero) null else glassEffect(barSize, density)
+                    }
+                    Box(Modifier.matchParentSize().onSizeChanged { barSize = it }.graphicsLayer {
+                        renderEffect = effect
                     }.drawWithContent {
                         val delta = origin - barOrigin
                         translate(delta.x, delta.y) { drawLayer(backdrop) }
                     })
                 }
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                    c.surfaceContainerHigh.copy(if (glass) .68f else .9f), c.surface.copy(.84f)))))
+                    c.surfaceContainerHigh.copy(if (glass) .42f else .91f),
+                    c.surface.copy(if (glass) .63f else .92f), c.surface.copy(if (glass) .47f else .89f)))))
                 BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
                     val width = maxWidth / tabs.size
                     val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
                         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass tab")
                     val stretch by animateFloatAsState(if (gliding) 1.1f else 1f,
                         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass stretch")
-                    Box(Modifier.offset(x = width * position).width(width).fillMaxHeight()
-                        .graphicsLayer { scaleX = stretch }.clip(shape)
-                        .background(Brush.verticalGradient(listOf(c.primary.copy(.42f), c.primary.copy(.19f))))
+                    Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((width.toPx() * position).toInt(), 0) }
+                        .width(width).fillMaxHeight()
+                        .graphicsLayer { scaleX = stretch; scaleY = 1f + (stretch - 1f) * .55f }.clip(shape)
+                        .background(Brush.linearGradient(listOf(Color.White.copy(.32f),
+                            c.primary.copy(.34f), c.primary.copy(.17f), Color.White.copy(.25f))))
                         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.48f),
                             Color.Transparent, c.primary.copy(.32f))), shape))
                     Row(Modifier.fillMaxSize().selectableGroup()) {
                         for (name in tabs) {
                             val active = route == name
-                            val ink by animateColorAsState(if (active) Color.White else c.onSurfaceVariant,
+                            val ink by animateColorAsState(if (active) Color.White else c.onSurface,
                                 label = "Tab contrast")
                             Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
                                 .selectable(active, role = Role.Tab, onClick = { if (!active) open(name) }),
