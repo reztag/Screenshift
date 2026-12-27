@@ -35,7 +35,7 @@ fun monthIndex(items: List<Shot>): Map<YearMonth?, Int> {
 }
 
 @Composable
-fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boolean, content: @Composable (Boolean) -> Unit) {
+fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, tools: @Composable RowScope.() -> Unit, content: @Composable (Boolean) -> Unit) {
     val months = remember(items) { monthIndex(items) }
     val years = remember(months) {
         months.entries.filter { it.key != null }.distinctBy { it.key!!.year }
@@ -45,20 +45,18 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boole
     var slow by remember { mutableStateOf(false) }
     val top by remember { derivedStateOf { grid.firstVisibleItemIndex } }
     val label = remember(items, top) { date(items[top.coerceIn(items.indices)].time, "MMMM yyyy") }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(onClick = { jump = true }, shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer,
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(onClick = { jump = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(vertical = 6.dp)) {
-            Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+            Row(Modifier.padding(start = 2.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 AnimatedContent(label, label = "Visible month") {
-                    Text(it, style = MaterialTheme.typography.titleMedium)
+                    Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 }
                 Icon(Icons.Rounded.ArrowDropDown, "Jump to month")
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (showHint) Text("Hold to select", Modifier.padding(end = 10.dp),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        tools()
     }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
         content(drag != null && !slow)

@@ -42,11 +42,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -71,7 +74,7 @@ private const val LAST_DENSITY = 6
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
-            restoreViewer: String? = null, openViewer: (List<Shot>, Int) -> Unit = { _, _ -> }) {
+            restoreViewer: String? = null, openViewer: (List<Shot>, Int, GridAnchor) -> Unit = { _, _, _ -> }) {
     val root = requireNotNull(s.root)
     val selectedItems = remember(s.items, s.selected) { s.items.filter { it.key in s.selected } }
     val selected = selectedItems.isNotEmpty()
@@ -89,6 +92,8 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     var toDate by rememberSaveable(root) { mutableStateOf<Long?>(null) }
     var columns by remember(root) { mutableIntStateOf(s.org.columns.coerceIn(FIRST_DENSITY, LAST_DENSITY)) }
     val grid = rememberLazyGridState()
+    val anchor = remember(grid) { GridAnchor(grid) }
+    var pickingFolder by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val goToTop = { grid.requestScrollToItem(0) }
     val counts = remember(s.items) { s.items.groupingBy { it.path }.eachCount() }
@@ -166,7 +171,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     LaunchedEffect(restoreViewer, visible) {
         if (restoreViewer != null) {
             val page = visible.indexOfFirst { it.key == restoreViewer }
-            if (page >= 0) openViewer(visible, page)
+            if (page >= 0) openViewer(visible, page, anchor)
         }
     }
     val retreat = remember { Animatable(0f) }
@@ -191,38 +196,20 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (selected) "${selectedItems.size} selected" else "Screenshift",
-                        style = MaterialTheme.typography.headlineLarge, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    val location = folder?.let(root::label) ?: "All screenshots"
-                    Text(if (selected) location else "$location  ·  ${visible.size}",
-                        color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (selected) "${selectedItems.size} selected" else "Screenshift",
+                    Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                FilledIconButton({ searchOpen = !searchOpen; if (!searchOpen) clearSearch() },
+                    shape = RoundedCornerShape(if (searchOpen) 14.dp else 25.dp)) {
+                    Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                        if (searchOpen) "Close search" else "Search screenshots")
                 }
                 Box {
-                    FilledTonalIconButton({ densityMenu = true }, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Rounded.List, "Grid density")
-                    }
-                    DropdownMenu(densityMenu, { densityMenu = false }) {
-                        (FIRST_DENSITY..LAST_DENSITY).forEach { n ->
-                            DropdownMenuItem({ Text("$n columns") }, {
-                                columns = n
-                                vm.columns(n)
-                                densityMenu = false
-                            }, leadingIcon = {
-                                if (n == columns) Icon(Icons.Rounded.Check, "Current density")
-                                else Spacer(Modifier.size(24.dp))
-                            })
-                        }
-                    }
-                }
-                Box {
-                    FilledTonalIconButton({ menu = true }, shape = RoundedCornerShape(14.dp)) {
+                    IconButton({ menu = true }) {
                         Icon(Icons.Rounded.MoreVert, "Gallery options")
                     }
                     DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp)) {
@@ -250,64 +237,84 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 fadeIn(tween(150, 45)) togetherWith fadeOut(tween(90))
             }, label = "Search controls") { expanded ->
                 if (expanded) {
-                    SearchControls(
-                        query = query,
-                        updateQuery = { query = it; goToTop() },
-                        close = { clearSearch(); searchOpen = false },
-                        openTags = { focus.clearFocus(); tagPicker = true },
-                        openDates = { focus.clearFocus(); datePicker = true },
-                        tags = tags,
-                        removeTag = { tags = ArrayList(tags - it); goToTop() },
-                        dateStart = dateBounds.first,
-                        dateEnd = toDate?.let {
-                            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    Column {
+                        SearchControls(
+                            query = query,
+                            updateQuery = { query = it; goToTop() },
+                            openTags = { focus.clearFocus(); tagPicker = true },
+                            openDates = { focus.clearFocus(); datePicker = true },
+                            tags = tags,
+                            removeTag = { tags = ArrayList(tags - it); goToTop() },
+                            dateStart = dateBounds.first,
+                            dateEnd = toDate?.let {
+                                Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                                    .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            },
+                            clearDates = { fromDate = null; toDate = null; goToTop() },
+                            tagMatches = matchingTags,
+                            folderMatches = matchingFolders,
+                            root = root,
+                            folderCounts = counts,
+                            tagCounts = tagCounts,
+                            chooseTag = {
+                                tags = ArrayList((tags + it).distinct())
+                                query = ""
+                                focus.clearFocus()
+                                goToTop()
+                            },
+                            chooseFolder = {
+                                query = ""
+                                focus.clearFocus()
+                                openFolder(it)
+                            }
+                        )
+                    }
+                } else Spacer(Modifier.fillMaxWidth())
+            }
+            val tools: @Composable RowScope.() -> Unit = {
+                Box(Modifier.weight(1f).padding(start = 6.dp), contentAlignment = Alignment.CenterEnd) {
+                    Surface(onClick = { pickingFolder = true },
+                        modifier = Modifier.graphicsLayer {
+                            if (!selected && !searchOpen) alpha = 1f - .55f * retreat.value
                         },
-                        clearDates = { fromDate = null; toDate = null; goToTop() },
-                        tagMatches = matchingTags,
-                        folderMatches = matchingFolders,
-                        root = root,
-                        folderCounts = counts,
-                        tagCounts = tagCounts,
-                        chooseTag = {
-                            tags = ArrayList((tags + it).distinct())
-                            query = ""
-                            focus.clearFocus()
-                            goToTop()
-                        },
-                        chooseFolder = {
-                            query = ""
-                            focus.clearFocus()
-                            openFolder(it)
-                        }
-                    )
-                } else {
-                    Surface(
-                        onClick = { searchOpen = true },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                         shape = CircleShape,
-                        color = c.surfaceContainerHigh
-                    ) {
-                        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Rounded.Search, null, tint = c.onSurfaceVariant)
-                            Text("Search screenshots", color = c.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyLarge)
+                        color = if (folder == null) c.surfaceContainerHigh else c.tertiaryContainer) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(painterResource(R.drawable.folder), "Filter by collection", Modifier.size(18.dp))
+                            Text(folder?.let(root::label) ?: "All", style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                IconButton({ densityMenu = true }) {
+                    GridGlyph()
+                }
+            }
+            if (densityMenu) DensityPicker(columns, { densityMenu = false }) { n ->
+                columns = n
+                vm.columns(n)
+            }
+            if (pickingFolder) Panel("Collections", { pickingFolder = false }) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(filters, key = { it ?: "all" }) { path ->
+                        val active = folder == path
+                        Surface({ openFolder(path); pickingFolder = false }, shape = RoundedCornerShape(18.dp),
+                            color = if (active) c.primaryContainer else c.surfaceContainerHigh) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (active) Icon(Icons.Rounded.Check, "Current collection")
+                                else Icon(painterResource(R.drawable.folder), null)
+                                Text(path?.let(root::label) ?: "All screenshots", Modifier.weight(1f))
+                                Text((if (path == null) s.items.size else counts[path] ?: 0).toString())
+                            }
                         }
                     }
                 }
             }
-            LazyRow(Modifier.graphicsLayer {
-                if (!selected && !searchOpen) alpha = 1f - .55f * retreat.value
-            }, horizontalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
-            ) {
-                items(filters, key = { it ?: "all" }) { path ->
-                    FolderFilter(path?.let(root::label) ?: "All", path == folder, path == null,
-                        path == filters.last(), counts[path] ?: 0) { openFolder(path) }
-                }
-            }
+            if (visible.isEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, content = tools)
             if (visible.isEmpty() && !s.loading) {
                 Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp),
                     verticalArrangement = Arrangement.Center,
@@ -325,8 +332,9 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             } else if (visible.isNotEmpty()) {
                 val haptic = LocalHapticFeedback.current
                 val latestColumns by rememberUpdatedState(columns)
-                Timeline(visible, grid, !selected) { dragging ->
+                Timeline(visible, grid, tools) { dragging ->
                     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
+                        .onGloballyPositioned { anchor.origin = it.positionInRoot() }
                         .pointerInput(root) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -368,7 +376,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                                 open = {
                                     if (selected) vm.select(item) else {
                                         focus.clearFocus()
-                                        openViewer(visible, index)
+                                        openViewer(visible, index, anchor)
                                     }
                                 },
                                 select = {
@@ -430,7 +438,7 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         val context = LocalContext.current
         val thumbnail = remember(item.key, item.generation, dragging) {
             if (dragging) coil3.request.ImageRequest.Builder(context).data(item.uri).size(112,112).build()
-            else item.uri
+            else coil3.request.ImageRequest.Builder(context).data(item.uri).memoryCacheKey(item.thumbnailKey()).build()
         }
         val padding = inset.coerceAtLeast(0.dp)
         AsyncImage(thumbnail, item.name, Modifier.fillMaxSize().padding(padding)
@@ -452,7 +460,6 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
 private fun SearchControls(
     query: String,
     updateQuery: (String) -> Unit,
-    close: () -> Unit,
     openTags: () -> Unit,
     openDates: () -> Unit,
     tags: List<String>,
@@ -473,8 +480,8 @@ private fun SearchControls(
         placeholder = { Text("Filename, collection or tag") },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = {
-            IconButton({ if (query.isEmpty()) close() else updateQuery("") }) {
-                Icon(Icons.Rounded.Close, if (query.isEmpty()) "Close search" else "Clear query")
+            if (query.isNotEmpty()) IconButton({ updateQuery("") }) {
+                Icon(Icons.Rounded.Close, "Clear query")
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -574,23 +581,15 @@ private fun GalleryDatePicker(start: Long?, end: Long?, close: () -> Unit, apply
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FolderFilter(label: String, active: Boolean, first: Boolean, last: Boolean, count: Int,
-                         choose: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val radius by animateDpAsState(if (active) 26.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "Filter corners")
-    val start = if (first) 26.dp else radius.coerceAtLeast(0.dp)
-    val end = if (last) 26.dp else radius.coerceAtLeast(0.dp)
-    val background by animateColorAsState(if (active) c.primary else c.surfaceContainerHigh,
-        MaterialTheme.motionScheme.fastEffectsSpec(), label = "Filter fill")
-    Row(Modifier.heightIn(min = 42.dp).clip(RoundedCornerShape(start, end, end, start))
-        .background(background).selectable(active, role = Role.RadioButton, onClick = choose)
-        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val ink = if (active) c.onPrimary else c.onSurfaceVariant
-        if (active) Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = ink)
-        Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
-        if (!first) Text(count.toString(), color = ink, style = MaterialTheme.typography.bodySmall)
+private fun GridGlyph() {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(21.dp).semantics { contentDescription = "Grid density" }) {
+        val step = size.width / 3
+        val side = step * .78f
+        repeat(9) { i ->
+            drawRoundRect(ink, androidx.compose.ui.geometry.Offset(i % 3 * step, i / 3 * step),
+                androidx.compose.ui.geometry.Size(side, side), androidx.compose.ui.geometry.CornerRadius(side * .28f))
+        }
     }
 }
 

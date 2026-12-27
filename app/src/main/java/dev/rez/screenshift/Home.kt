@@ -4,6 +4,12 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,7 +28,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
 
-private data class ViewerSession(val items: List<Shot>, val page: Int)
+private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor)
 
 @Composable
 fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
@@ -35,6 +41,11 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             restoreState = true
         }
     }
+    val tabs = remember { listOf("Gallery", "Organize", "Library") }
+    val haptic = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentTab by rememberUpdatedState(route)
+    var gliding by remember { mutableStateOf(false) }
     LaunchedEffect(s.navigate) {
         s.navigate?.let { open(it); vm.navigated() }
     }
@@ -48,9 +59,9 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { it / 10 } }
         ) {
             composable("Gallery") {
-                Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null) { items, page ->
+                Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null) { items, page, anchor ->
                     currentKey = items[page].key
-                    viewer = ViewerSession(items, page)
+                    viewer = ViewerSession(items, page, anchor)
                 }
             }
             composable("Organize") { Organize(s, vm) }
@@ -60,12 +71,39 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             enter = expandVertically(tween(200)) + fadeIn(),
             exit = shrinkVertically(tween(160)) + fadeOut(tween(120))) {
             NavigationBar(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(32.dp)), windowInsets = WindowInsets(0), tonalElevation = 0.dp,
+                .clip(RoundedCornerShape(32.dp))
+                .pointerInput(nav, rtl) {
+                    var last = ""
+                    fun glide(x: Float) {
+                        val index = (x * tabs.size / size.width).toInt().coerceIn(tabs.indices)
+                        val target = tabs[if (rtl) tabs.lastIndex - index else index]
+                        if (target != last) {
+                            last = target
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            open(target)
+                        }
+                    }
+                    try {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                gliding = true
+                                last = currentTab
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                glide(it.x)
+                            },
+                            onDragCancel = { gliding = false },
+                            onDragEnd = { gliding = false }
+                        ) { change, _ ->
+                            change.consume()
+                            glide(change.position.x)
+                        }
+                    } finally { gliding = false }
+                }, windowInsets = WindowInsets(0), tonalElevation = 0.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (name in listOf("Gallery","Organize","Library")) {
+                for (name in tabs) {
                     NavigationBarItem(route == name, { if (route != name) open(name) },
                         icon = {
-                            val iconScale by animateFloatAsState(if (route == name) 1.08f else 1f,
+                            val iconScale by animateFloatAsState(if (route != name) 1f else if (gliding) 1.22f else 1.08f,
                                 MaterialTheme.motionScheme.fastSpatialSpec(), label = "Active tab")
                             Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
                                 when (name) {
@@ -82,7 +120,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
         }
     }
     viewer?.let { session ->
-        ScreenshotViewer(session.items, session.page, s.root ?: return, s.org.tags, s.org.trash,
+        ScreenshotViewer(session.items, session.page, session.anchor, s.root ?: return, s.org.tags, s.org.trash,
             close = { currentKey = null; viewer = null },
             pageChanged = { currentKey = it },
             move = if (s.access == Access.Full) ({ item ->

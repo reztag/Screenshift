@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 internal fun collectionPaths(root: Root, items: List<Shot>, org: Org): List<String> =
     (items.map { it.path } + org.folders).asSequence()
@@ -51,7 +56,8 @@ private data class CollectionCard(val path: String, val count: Int, val cover: S
 @Composable
 fun LibraryScreen(s: GalleryState, vm: GalleryViewModel) {
     val root = s.root ?: return
-    var showingTags by rememberSaveable { mutableStateOf(false) }
+    val pager = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
     var settings by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable(root) { mutableStateOf("") }
     var tagQuery by rememberSaveable { mutableStateOf("") }
@@ -91,17 +97,32 @@ fun LibraryScreen(s: GalleryState, vm: GalleryViewModel) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
             FilledTonalIconButton({ settings = true }) { Icon(Icons.Rounded.Settings, "Library settings") }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            SegmentedButton(!showingTags, { showingTags = false }, SegmentedButtonDefaults.itemShape(0, 2)) {
-                Text("Collections")
-            }
-            SegmentedButton(showingTags, { showingTags = true }, SegmentedButtonDefaults.itemShape(1, 2)) {
-                Text("Tags")
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .clip(CircleShape).background(colors.surfaceContainerHigh).selectableGroup()
+        ) {
+            val tabWidth = maxWidth / 2
+            val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+            val stretch = 8.dp * (4f * progress * (1f - progress))
+            Box(Modifier.offset(x = tabWidth * progress + 4.dp - stretch / 2)
+                .width(tabWidth - 8.dp + stretch).height(44.dp)
+                .padding(vertical = 4.dp).background(colors.secondaryContainer, CircleShape))
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Collections", "Tags").forEachIndexed { index, label ->
+                    val selected = pager.currentPage == index
+                    Box(Modifier.weight(1f).height(44.dp).selectable(
+                        selected = selected, role = Role.Tab,
+                        onClick = { scope.launch { pager.animateScrollToPage(index) } }
+                    ), contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                    }
+                }
             }
         }
 
-        androidx.compose.animation.Crossfade(showingTags, Modifier.weight(1f),
-            animationSpec = androidx.compose.animation.core.tween(170), label = "Library section") { tags ->
+        HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 1) { page ->
+            val tags = page == 1
             Column(Modifier.fillMaxSize()) {
                 if (tags) {
                     LibraryTags(s, vm, tagQuery) { tagQuery = it }
