@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <application
+        android:enableOnBackInvokedCallback="true"
         android:name=".ScreenshiftApp"
         android:allowBackup="false"
         android:fullBackupContent="false"

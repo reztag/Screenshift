@@ -100,68 +100,73 @@ fun LibraryScreen(s: GalleryState, vm: GalleryViewModel) {
             }
         }
 
-        if (showingTags) {
-            LibraryTags(s, vm, tagQuery) { tagQuery = it }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibrarySearch(query, { query = it }, "Find collections", Modifier.weight(1f))
-                Box {
-                    FilledTonalIconButton({ sortMenu = true }) { Icon(Icons.Rounded.List, "Sort collections") }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
-                        CollectionOrder.entries.forEach { choice ->
-                            DropdownMenuItem({ Text(choice.label) }, { order = choice; sortMenu = false },
-                                trailingIcon = if (choice == order) {{ Icon(Icons.Rounded.Check, "Selected") }} else null)
-                        }
-                    }
-                }
-                FilledIconButton({ create = true }, enabled = fullAccess) {
-                    Icon(Icons.Rounded.Add, "Create collection")
-                }
-            }
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (pins.isNotEmpty() && query.isBlank()) item(key = "pins") {
-                    Column(Modifier.padding(bottom = 12.dp)) {
-                        LibrarySection("Pinned")
-                        PinnedCollections(root, pins, vm::browse) { path, direction ->
-                            vm.change { org ->
-                                val visible = org.pins.filter(byPath::containsKey)
-                                val current = visible.indexOf(path)
-                                if (current == -1) return@change org
-                                val target = (current + direction).coerceIn(0, visible.lastIndex)
-                                val reordered = visible.toMutableList().apply { add(target, removeAt(current)) }
-                                val iterator = reordered.iterator()
-                                org.copy(pins = org.pins.map { if (it in byPath) iterator.next() else it })
-                            }
-                        }
-                    }
-                }
-                if (query.isBlank()) item(key = "unsorted") {
-                    val count = remember(s.items, root) { s.items.count { it.path == root.path } }
-                    FolderRow("Unsorted", screenshotCount(count), highlight = true) { vm.browse(root.path) }
-                }
-                item(key = "collections-heading") { LibrarySection("Collections") }
-                if (matched.isEmpty()) item(key = "empty") {
-                    Text(if (query.isBlank()) "Create a collection to start filing screenshots." else "No matching collections.",
-                        Modifier.padding(horizontal = 4.dp, vertical = 10.dp), color = colors.onSurfaceVariant)
-                }
-                itemsIndexed(matched, key = { _, folder -> folder.path }) { index, folder ->
-                    val pinned = folder.path in s.org.pins
-                    CollectionRow(root, folder, pinned, fullAccess, groupCorners(index, matched.size),
-                        open = { vm.browse(folder.path) },
-                        togglePin = {
-                            if (!pinned && s.org.pins.size >= 5) {
-                                replacePin = folder.path
-                            } else vm.change { org ->
-                                when {
-                                    pinned -> org.copy(pins = org.pins - folder.path)
-                                    folder.path in org.pins || org.pins.size >= 5 -> org
-                                    else -> org.copy(pins = org.pins + folder.path)
+        androidx.compose.animation.Crossfade(showingTags, Modifier.weight(1f),
+            animationSpec = androidx.compose.animation.core.tween(170), label = "Library section") { tags ->
+            Column(Modifier.fillMaxSize()) {
+                if (tags) {
+                    LibraryTags(s, vm, tagQuery) { tagQuery = it }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LibrarySearch(query, { query = it }, "Find collections", Modifier.weight(1f))
+                        Box {
+                            FilledTonalIconButton({ sortMenu = true }) { Icon(Icons.Rounded.List, "Sort collections") }
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                CollectionOrder.entries.forEach { choice ->
+                                    DropdownMenuItem({ Text(choice.label) }, { order = choice; sortMenu = false },
+                                        trailingIcon = if (choice == order) {{ Icon(Icons.Rounded.Check, "Selected") }} else null)
                                 }
                             }
-                        },
-                        rename = { rename = folder }, remove = { remove = folder })
+                        }
+                        FilledIconButton({ create = true }, enabled = fullAccess) {
+                            Icon(Icons.Rounded.Add, "Create collection")
+                        }
+                    }
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (pins.isNotEmpty() && query.isBlank()) item(key = "pins") {
+                            Column(Modifier.padding(bottom = 12.dp)) {
+                                LibrarySection("Pinned")
+                                PinnedCollections(root, pins, vm::browse) { path, direction ->
+                                    vm.change { org ->
+                                        val visible = org.pins.filter(byPath::containsKey)
+                                        val current = visible.indexOf(path)
+                                        if (current == -1) return@change org
+                                        val target = (current + direction).coerceIn(0, visible.lastIndex)
+                                        val reordered = visible.toMutableList().apply { add(target, removeAt(current)) }
+                                        val iterator = reordered.iterator()
+                                        org.copy(pins = org.pins.map { if (it in byPath) iterator.next() else it })
+                                    }
+                                }
+                            }
+                        }
+                        if (query.isBlank()) item(key = "unsorted") {
+                            val count = remember(s.items, root) { s.items.count { it.path == root.path } }
+                            FolderRow("Unsorted", screenshotCount(count), highlight = true) { vm.browse(root.path) }
+                        }
+                        item(key = "collections-heading") { LibrarySection("Collections") }
+                        if (matched.isEmpty()) item(key = "empty") {
+                            Text(if (query.isBlank()) "Create a collection to start filing screenshots." else "No matching collections.",
+                                Modifier.padding(horizontal = 4.dp, vertical = 10.dp), color = colors.onSurfaceVariant)
+                        }
+                        itemsIndexed(matched, key = { _, folder -> folder.path }) { index, folder ->
+                            val pinned = folder.path in s.org.pins
+                            CollectionRow(root, folder, pinned, fullAccess, groupCorners(index, matched.size),
+                                open = { vm.browse(folder.path) },
+                                togglePin = {
+                                    if (!pinned && s.org.pins.size >= 5) {
+                                        replacePin = folder.path
+                                    } else vm.change { org ->
+                                        when {
+                                            pinned -> org.copy(pins = org.pins - folder.path)
+                                            folder.path in org.pins || org.pins.size >= 5 -> org
+                                            else -> org.copy(pins = org.pins + folder.path)
+                                        }
+                                    }
+                                },
+                                rename = { rename = folder }, remove = { remove = folder })
+                        }
+                    }
                 }
             }
         }

@@ -1,7 +1,6 @@
 package dev.rez.screenshift
 
 import android.text.format.Formatter
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -70,7 +69,6 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
     val estimate = trashEstimate(marked, s.org.trash.size)
 
     val c = MaterialTheme.colorScheme
-    BackHandler(onBack = close)
     Column(Modifier.fillMaxSize()) {
         ReviewTopBar("Pending trash", close)
         Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp)) {

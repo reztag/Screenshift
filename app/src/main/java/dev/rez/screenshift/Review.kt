@@ -1,6 +1,6 @@
 package dev.rez.screenshift
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,66 +52,69 @@ fun Organize(s: GalleryState, vm: GalleryViewModel) {
             vm.change { org -> org.copy(review = org.review.include(unsorted)) }
         }
     }
-    BackHandler(!trash && review.active) { closeReview() }
-
-    when {
-        trash -> PendingTrash(s, vm) { trash = false }
-        review.active && item != null -> {
-            val currentIndex = requireNotNull(index)
-            val choose: (String?, Boolean) -> Unit = { target, mark ->
-                vm.change { org ->
-                    val pass = org.review
-                    if (!pass.active || pass.cursor > currentIndex || pass.queue.getOrNull(currentIndex) != item.key) {
-                        org
-                    } else {
-                        val queued = target?.takeIf { it != item.path }
-                        val undo = ReviewUndo(currentIndex, org.moves[item.key], item.key in org.trash, queued, mark)
-                        org.copy(
-                            review = pass.copy(cursor = currentIndex + 1, undo = undo),
-                            moves = if (queued == null) org.moves - item.key else org.moves + (item.key to queued),
-                            trash = if (mark) org.trash + item.key else org.trash
-                        )
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.coveredByOverlay(review.active || trash)) {
+            ReviewHome(s, unsorted.size, item != null,
+                { vm.change { it.copy(review = it.review.copy(active = true)) } },
+                restart, { moves = true }, { trash = true })
+        }
+        if (review.active) MotionLayer(closeReview) { dismiss ->
+            Box(Modifier.coveredByOverlay(trash)) {
+                if (item != null) {
+                    val currentIndex = requireNotNull(index)
+                    val choose: (String?, Boolean) -> Unit = { target, mark ->
+                        vm.change { org ->
+                            val pass = org.review
+                            if (!pass.active || pass.cursor > currentIndex || pass.queue.getOrNull(currentIndex) != item.key) {
+                                org
+                            } else {
+                                val queued = target?.takeIf { it != item.path }
+                                val undo = ReviewUndo(currentIndex, org.moves[item.key], item.key in org.trash, queued, mark)
+                                org.copy(
+                                    review = pass.copy(cursor = currentIndex + 1, undo = undo),
+                                    moves = if (queued == null) org.moves - item.key else org.moves + (item.key to queued),
+                                    trash = if (mark) org.trash + item.key else org.trash
+                                )
+                            }
+                        }
+                    }
+                    ActiveReview(
+                        s, root, item, currentIndex, unsorted.size, dismiss, { undoReview(vm) },
+                        skip = { choose(null, false) },
+                        mark = { choose(null, true) },
+                        pick = { destination = true },
+                        file = { choose(it, false) },
+                        tags = { vm.editTags(listOf(item)) },
+                        compare = { vm.compare(item) },
+                        showMoves = { moves = true },
+                        showTrash = { trash = true }
+                    )
+                    if (destination) ReviewDestination(s, root, item, { destination = false }) {
+                        destination = false
+                        choose(it, false)
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        ReviewTopBar(mode?.title ?: "Review", dismiss) {
+                            FilledTonalIconButton({ undoReview(vm) }, enabled = review.undo != null && !s.busy) {
+                                Icon(Icons.Rounded.Undo, "Undo last decision")
+                            }
+                        }
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Emblem(Modifier.size(68.dp)) { Icon(Icons.Rounded.Check, null, Modifier.size(34.dp)) }
+                            Text(if (s.loading) "Checking for screenshots…" else "Pass complete",
+                                style = MaterialTheme.typography.headlineLarge)
+                            if (!s.loading && unsorted.isNotEmpty()) {
+                                ActionButton({ restart(ReviewMode.Shuffle) }) { Text("Shuffle again") }
+                            }
+                            ReviewQueues(s, { moves = true }, { trash = true })
+                        }
                     }
                 }
-            }
-            ActiveReview(
-                s, root, item, currentIndex, unsorted.size, closeReview, { undoReview(vm) },
-                skip = { choose(null, false) },
-                mark = { choose(null, true) },
-                pick = { destination = true },
-                file = { choose(it, false) },
-                tags = { vm.editTags(listOf(item)) },
-                compare = { vm.compare(item) },
-                showMoves = { moves = true },
-                showTrash = { trash = true }
-            )
-            if (destination) ReviewDestination(s, root, item, { destination = false }) {
-                destination = false
-                choose(it, false)
             }
         }
-        review.active -> {
-            Column(Modifier.fillMaxSize()) {
-                ReviewTopBar(mode?.title ?: "Review", closeReview) {
-                    FilledTonalIconButton({ undoReview(vm) }, enabled = review.undo != null && !s.busy) {
-                        Icon(Icons.Rounded.Undo, "Undo last decision")
-                    }
-                }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Emblem(Modifier.size(68.dp)) { Icon(Icons.Rounded.Check, null, Modifier.size(34.dp)) }
-                    Text(if (s.loading) "Checking for screenshots…" else "Pass complete",
-                        style = MaterialTheme.typography.headlineLarge)
-                    if (!s.loading && unsorted.isNotEmpty()) {
-                        ActionButton({ restart(ReviewMode.Shuffle) }) { Text("Shuffle again") }
-                    }
-                    ReviewQueues(s, { moves = true }, { trash = true })
-                }
-            }
-        }
-        else -> ReviewHome(s, unsorted.size, item != null,
-            { vm.change { it.copy(review = it.review.copy(active = true)) } },
-            restart, { moves = true }, { trash = true })
+        if (trash) MotionLayer({ trash = false }) { dismiss -> PendingTrash(s, vm, dismiss) }
     }
 
     if (moves) PendingMoves(s, root, vm) { moves = false }
@@ -233,7 +236,9 @@ private fun ActiveReview(
         }
         Text("${index + 1} of ${pass.queue.size} · $unsorted unsorted", Modifier.padding(start = 20.dp, bottom = 8.dp),
             color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        LinearProgressIndicator(progress = { (index + 1f) / pass.queue.size },
+        val fraction by animateFloatAsState((index + 1f) / pass.queue.size,
+            MaterialTheme.motionScheme.fastEffectsSpec(), label = "Review progress")
+        LinearProgressIndicator(progress = { fraction },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val previewHeight = (maxHeight * .62f).coerceIn(200.dp, 530.dp)

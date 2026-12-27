@@ -1,5 +1,8 @@
 package dev.rez.screenshift
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +22,8 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
 
+private data class ViewerSession(val items: List<Shot>, val page: Int)
+
 @Composable
 fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
     val nav = rememberNavController()
@@ -33,30 +38,62 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     LaunchedEffect(s.navigate) {
         s.navigate?.let { open(it); vm.navigated() }
     }
-    Column(Modifier.fillMaxSize()) {
-        NavHost(nav, startDestination = "Gallery", modifier = Modifier.weight(1f)) {
-            composable("Gallery") { Gallery(s, vm, ask, settings) }
+    var currentKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var viewer by remember { mutableStateOf<ViewerSession?>(null) }
+    Column(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
+        NavHost(nav, startDestination = "Gallery", modifier = Modifier.weight(1f),
+            enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 } },
+            exitTransition = { fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .97f) },
+            popEnterTransition = { fadeIn(tween(200)) + scaleIn(tween(220), initialScale = .97f) },
+            popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { it / 10 } }
+        ) {
+            composable("Gallery") {
+                Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null) { items, page ->
+                    currentKey = items[page].key
+                    viewer = ViewerSession(items, page)
+                }
+            }
             composable("Organize") { Organize(s, vm) }
             composable("Library") { LibraryScreen(s, vm) }
         }
-        if (s.selected.isEmpty() && !(route == "Organize" && s.org.review.active)) {
+        AnimatedVisibility(s.selected.isEmpty() && !(route == "Organize" && s.org.review.active),
+            enter = expandVertically(tween(200)) + fadeIn(),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))) {
             NavigationBar(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(32.dp)), windowInsets = WindowInsets(0), tonalElevation = 0.dp,
                 containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 for (name in listOf("Gallery","Organize","Library")) {
                     NavigationBarItem(route == name, { if (route != name) open(name) },
                         icon = {
-                            when (name) {
-                                "Gallery" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                    Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
+                            val iconScale by animateFloatAsState(if (route == name) 1.08f else 1f,
+                                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Active tab")
+                            Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
+                                when (name) {
+                                    "Gallery" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                        Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
+                                    }
+                                    "Organize" -> Icon(Icons.Rounded.Star, null)
+                                    else -> Icon(painterResource(R.drawable.folder), null)
                                 }
-                                "Organize" -> Icon(Icons.Rounded.Star, null)
-                                else -> Icon(painterResource(R.drawable.folder), null)
                             }
                         }, label = { Text(name) })
                 }
             }
         }
+    }
+    viewer?.let { session ->
+        ScreenshotViewer(session.items, session.page, s.root ?: return, s.org.tags, s.org.trash,
+            close = { currentKey = null; viewer = null },
+            pageChanged = { currentKey = it },
+            move = if (s.access == Access.Full) ({ item ->
+                currentKey = null
+                viewer = null
+                vm.select(item)
+                vm.destinations(true)
+            }) else null,
+            editTags = { vm.editTags(listOf(it)) },
+            mark = { item, marked -> vm.mark(listOf(item), marked) },
+            compare = { vm.compare(it) })
     }
 }
 
@@ -74,7 +111,9 @@ fun BusyPanel(label: String, progress: Pair<Int,Int>?) {
                 Text(if (progress == null) label else "Moving screenshots", style = MaterialTheme.typography.headlineSmall,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (progress != null) {
-                    LinearProgressIndicator(progress = { progress.first.toFloat() / progress.second },
+                    val fraction by animateFloatAsState(progress.first.toFloat() / progress.second,
+                        MaterialTheme.motionScheme.fastEffectsSpec(), label = "Files moved")
+                    LinearProgressIndicator(progress = { fraction },
                         modifier = Modifier.fillMaxWidth().height(9.dp))
                     Text("${progress.first} of ${progress.second}", style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary)

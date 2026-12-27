@@ -1,6 +1,10 @@
 package dev.rez.screenshift
 
 import android.content.Intent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -20,8 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlin.math.min
@@ -29,23 +31,36 @@ import kotlin.math.min
 @Composable
 fun ScreenshotViewer(
     items: List<Shot>, initialPage: Int, root: Root, tags: Map<String,Set<String>>, marked: Set<String>,
-    close: () -> Unit, move: ((Shot) -> Unit)?, editTags: (Shot) -> Unit,
+    pageChanged: (String) -> Unit, close: () -> Unit, move: ((Shot) -> Unit)?, editTags: (Shot) -> Unit,
     mark: (Shot,Boolean) -> Unit, compare: (Shot) -> Unit
 ) {
     val pager = rememberPagerState(initialPage) { items.size }
     val shot = items.getOrNull(pager.currentPage) ?: return
+    LaunchedEffect(pager.settledPage) { pageChanged(items[pager.settledPage].key) }
     val ctx = LocalContext.current
     var controls by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(false) }
     var zoom by remember(shot.key) { mutableFloatStateOf(1f) }
     var offset by remember(shot.key) { mutableStateOf(Offset.Zero) }
-    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val scope = rememberCoroutineScope()
+    var zoomJob by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(shot.key) { onDispose { zoomJob?.cancel() } }
+    var pull by remember { mutableFloatStateOf(0f) }
+    val slide by animateFloatAsState(pull, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Pull down")
+    MotionLayer(close) { dismiss ->
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f,
                 key = { items[it].key }) { page ->
                 val item = items[page]
                 val current = item.key == shot.key
-                BoxWithConstraints(Modifier.fillMaxSize()) {
+                BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
+                    val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
+                    translationY = slide
+                    scaleX = 1f - .045f * distance - .15f * (slide / size.height).coerceIn(0f, 1f)
+                    scaleY = scaleX
+                    alpha = 1f - .28f * distance
+                    clip = true
+                }) {
                     val w = constraints.maxWidth.toFloat()
                     val h = constraints.maxHeight.toFloat()
                     val iw = item.width?.takeIf { it > 0 }?.toFloat() ?: w
@@ -60,6 +75,7 @@ fun ScreenshotViewer(
                     }
                     val transform = rememberTransformableState { centroid: Offset, factor: Float, pan: Offset, _: Float ->
                         if (current) {
+                            zoomJob?.cancel()
                             val anchor = centroid - Offset(w / 2, h / 2)
                             adjust(zoom * factor, (offset - anchor) * factor + anchor + pan)
                         }
@@ -68,16 +84,28 @@ fun ScreenshotViewer(
                         ImageRequest.Builder(ctx).data(item.uri).size(2048, 6144).build()
                     }
                     AsyncImage(request, item.name, Modifier.fillMaxSize()
-                        .pointerInput(item.key) {
+                        .pointerInput(item.key, current, w, h) {
                             detectTapGestures(onTap = { controls = !controls }, onDoubleTap = {
-                                if (zoom > 1f) adjust(1f, Offset.Zero)
-                                else adjust(readable, (Offset(w/2,h/2) - it) * (readable - 1))
+                                zoomJob?.cancel()
+                                val from = zoom
+                                val origin = offset
+                                val target = if (from > 1f) 1f else readable
+                                val end = (Offset(w/2, h/2) - it) * (target - 1f)
+                                zoomJob = scope.launch {
+                                    animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                                        adjust(from + (target - from) * t, origin + (end - origin) * t)
+                                    }
+                                    adjust(target, end)
+                                }
                             })
-                        }.pointerInput(item.key, zoom > 1f) {
+                        }.pointerInput(item.key, current, zoom > 1f) {
                             if (zoom == 1f) {
-                                var down = 0f
-                                detectVerticalDragGestures(onDragStart = { down = 0f },
-                                    onDragEnd = { if (down > 90.dp.toPx()) close() }) { _, delta -> down += delta }
+                                try {
+                                    detectVerticalDragGestures(
+                                        onDragCancel = { pull = 0f },
+                                        onDragEnd = { if (pull > 90.dp.toPx()) dismiss() else pull = 0f }
+                                    ) { _, delta -> pull = (pull + delta).coerceAtLeast(0f) }
+                                } finally { pull = 0f }
                             }
                         }.transformable(transform, canPan = { zoom > 1f }).graphicsLayer {
                             if (current) {
@@ -87,10 +115,11 @@ fun ScreenshotViewer(
                         }, contentScale = ContentScale.Fit)
                 }
             }
-            if (controls) {
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(.78f))
-                    .safeDrawingPadding(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(close) { Icon(Icons.Rounded.Close,"Close", tint = Color.White) }
+            androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter),
+                enter = fadeIn() + slideInVertically { -it / 3 },
+                exit = fadeOut(tween(120)) + slideOutVertically { -it / 3 }) {
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(.78f)), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(dismiss) { Icon(Icons.Rounded.Close,"Close", tint = Color.White) }
                     Text("${pager.currentPage + 1} / ${items.size}", Modifier.weight(1f), color = Color.White)
                     IconButton({ details = true }) { Icon(Icons.Rounded.Info, "Image details", tint = Color.White) }
                     IconButton({
@@ -99,7 +128,11 @@ fun ScreenshotViewer(
                         ctx.startActivity(Intent.createChooser(share, "Share screenshot"))
                     }) { Icon(Icons.Rounded.Share, "Share", tint = Color.White) }
                 }
-                Surface(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp),
+            }
+            androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn() + slideInVertically { it / 4 },
+                exit = fadeOut(tween(120)) + slideOutVertically { it / 4 }) {
+                Surface(Modifier.padding(10.dp),
                     shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         Text(date(shot.time, "d MMM yyyy  ·  HH:mm"), style = MaterialTheme.typography.titleMedium)

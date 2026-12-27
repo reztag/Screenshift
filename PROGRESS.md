@@ -1,5 +1,12 @@
 # Screenshift progress
 
+## 0.2.1 • Motion and predictive back
+
+- Added predictive back to viewer, comparison, folder picker, review and pending trash. Search, folder filters and selection respond to back progress. Navigation Compose handles tab transitions.
+- Added animated zoom, viewer controls, grid placement, library switching, review swipe feedback and progress transitions. Diagnostics and media operations are unchanged.
+- Built both variants and verified signing and alignment. All 18 host tests passed. Lint reported zero errors, 12 update suggestions and one API-level notice for the Android 13+ back flag.
+- Installed over 0.2.0 on the physical iQOO I2302. The owner is testing gestures and pacing manually. No emulator or automated phone interactions with media.
+
 ## 0.2.0 • Personal build
 
 The user confirmed that moves in 0.1.1 succeeded and older screenshots did not resurface as new in the tested Meta apps or Discord. That prototype is preserved at the local Git tag `v0.1.1-device-tested`.

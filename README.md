@@ -9,6 +9,8 @@ An offline, dark-only Android screenshot organizer. Requires Android 11 or later
 - **Organize** offers a shuffled pass, newest first, oldest first and resume. Swipe right to skip, left to mark for trash, or up to file. Tap a pin to queue a move. Undo reverses the last review decision before applying it. Compare nearby starts with five minutes on either side.
 - **Library** manages physical collections, pins and colored tags. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice, backups and reports.
 
+On Android phones with predictive back enabled, start an edge swipe to preview the previous screen. Slide back to the edge to cancel. In review, the action label and a haptic tick signal when you have dragged far enough. Return the image to the center before releasing to cancel.
+
 ## Your files
 
 Full photo access is required for physical changes. Collections are folders on the same storage volume. A new collection is remembered until the first move creates its folder. Android may leave an empty directory after a rename or removal. The app never recursively deletes folders. Existing deeper folders are browsable.

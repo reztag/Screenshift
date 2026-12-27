@@ -22,7 +22,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 
 @Composable
-fun FolderPicker(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
+fun FolderPicker(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
+                 close: () -> Unit = { vm.refresh(false) }) {
     var query by rememberSaveable { mutableStateOf("") }
     val results = remember(s.choices, query) { s.choices.filter { it.root.path.contains(query.trim(), true) } }
     Column(Modifier.fillMaxSize()) {
@@ -30,7 +31,7 @@ fun FolderPicker(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, setting
             Text("Screenshot folder", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold)
             FilledTonalIconButton({ vm.refresh(true) }) { Icon(Icons.Rounded.Refresh, "Scan again") }
-            if (s.root != null) IconButton({ vm.refresh(false) }) { Icon(Icons.Rounded.Close, "Cancel") }
+            if (s.root != null) IconButton(close) { Icon(Icons.Rounded.Close, "Cancel") }
         }
         Text("Choose the folder that holds your screenshots. Its subfolders will appear as collections.",
             Modifier.padding(horizontal = 20.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -88,15 +87,19 @@ class MainActivity : ComponentActivity() {
                 val settings = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                 }
-                Surface(Modifier.fillMaxSize()) {
+                Surface(Modifier.fillMaxSize().coveredByOverlay(s.nearby != null)) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         when {
                             s.access == Access.Denied && !s.loading -> Welcome(requested, ask, settings)
-                            s.picking -> {
-                                BackHandler(s.root != null) { model.refresh(false) }
-                                FolderPicker(s, model, ask, settings)
+                            s.root != null -> key(s.root) {
+                                Box(Modifier.fillMaxSize().coveredByOverlay(s.picking)) {
+                                    Home(s, model, ask, settings)
+                                }
+                                if (s.picking) MotionLayer({ model.refresh(false) }) { dismiss ->
+                                    FolderPicker(s, model, ask, settings, dismiss)
+                                }
                             }
-                            s.root != null -> key(s.root) { Home(s, model, ask, settings) }
+                            s.picking -> FolderPicker(s, model, ask, settings)
                             else -> LoadingIndicator(Modifier.align(Alignment.Center))
                         }
                         if (s.loading && s.root != null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())

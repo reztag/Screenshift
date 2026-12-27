@@ -1,6 +1,12 @@
 package dev.rez.screenshift
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -31,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +57,8 @@ import coil3.compose.AsyncImage
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
 fun date(ms: Long, pattern: String = "d MMM yyyy, HH:mm:ss"): String =
@@ -61,7 +70,8 @@ private const val LAST_DENSITY = 6
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
+fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
+            restoreViewer: String? = null, openViewer: (List<Shot>, Int) -> Unit = { _, _ -> }) {
     val root = requireNotNull(s.root)
     val selectedItems = remember(s.items, s.selected) { s.items.filter { it.key in s.selected } }
     val selected = selectedItems.isNotEmpty()
@@ -77,7 +87,6 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     var datePicker by remember { mutableStateOf(false) }
     var fromDate by rememberSaveable(root) { mutableStateOf<Long?>(null) }
     var toDate by rememberSaveable(root) { mutableStateOf<Long?>(null) }
-    var preview by rememberSaveable(root) { mutableStateOf<String?>(null) }
     var columns by remember(root) { mutableIntStateOf(s.org.columns.coerceIn(FIRST_DENSITY, LAST_DENSITY)) }
     val grid = rememberLazyGridState()
     val focus = LocalFocusManager.current
@@ -154,7 +163,23 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
         }
         vm.consumeFilter()
     }
-    BackHandler(selected || searchOpen || folder != null) {
+    LaunchedEffect(restoreViewer, visible) {
+        if (restoreViewer != null) {
+            val page = visible.indexOfFirst { it.key == restoreViewer }
+            if (page >= 0) openViewer(visible, page)
+        }
+    }
+    val retreat = remember { Animatable(0f) }
+    val returnSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val backScope = rememberCoroutineScope()
+    PredictiveBackHandler(selected || searchOpen || folder != null) { events ->
+        try {
+            events.collect { retreat.snapTo(it.progress) }
+        } catch (cancelled: CancellationException) {
+            backScope.launch { retreat.animateTo(0f, returnSpec) }
+            throw cancelled
+        }
+        retreat.snapTo(0f)
         when {
             selected -> vm.clear()
             searchOpen -> { clearSearch(); searchOpen = false }
@@ -215,56 +240,67 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 }
             }
             if (s.access == Access.Selected) LimitedAccess(ask, settings)
-            if (searchOpen) {
-                SearchControls(
-                    query = query,
-                    updateQuery = { query = it; goToTop() },
-                    close = { clearSearch(); searchOpen = false },
-                    openTags = { focus.clearFocus(); tagPicker = true },
-                    openDates = { focus.clearFocus(); datePicker = true },
-                    tags = tags,
-                    removeTag = { tags = ArrayList(tags - it); goToTop() },
-                    dateStart = dateBounds.first,
-                    dateEnd = toDate?.let {
-                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    },
-                    clearDates = { fromDate = null; toDate = null; goToTop() },
-                    tagMatches = matchingTags,
-                    folderMatches = matchingFolders,
-                    root = root,
-                    folderCounts = counts,
-                    tagCounts = tagCounts,
-                    chooseTag = {
-                        tags = ArrayList((tags + it).distinct())
-                        query = ""
-                        focus.clearFocus()
-                        goToTop()
-                    },
-                    chooseFolder = {
-                        query = ""
-                        focus.clearFocus()
-                        openFolder(it)
-                    }
-                )
-            } else {
-                Surface(
-                    onClick = { searchOpen = true },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
-                    shape = CircleShape,
-                    color = c.surfaceContainerHigh
-                ) {
-                    Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.Search, null, tint = c.onSurfaceVariant)
-                        Text("Search screenshots", color = c.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge)
+            AnimatedContent(searchOpen, Modifier.graphicsLayer {
+                if (!selected && searchOpen) {
+                    alpha = 1f - .45f * retreat.value
+                    scaleX = 1f - .04f * retreat.value
+                    scaleY = scaleX
+                }
+            }, transitionSpec = {
+                fadeIn(tween(150, 45)) togetherWith fadeOut(tween(90))
+            }, label = "Search controls") { expanded ->
+                if (expanded) {
+                    SearchControls(
+                        query = query,
+                        updateQuery = { query = it; goToTop() },
+                        close = { clearSearch(); searchOpen = false },
+                        openTags = { focus.clearFocus(); tagPicker = true },
+                        openDates = { focus.clearFocus(); datePicker = true },
+                        tags = tags,
+                        removeTag = { tags = ArrayList(tags - it); goToTop() },
+                        dateStart = dateBounds.first,
+                        dateEnd = toDate?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                                .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                        },
+                        clearDates = { fromDate = null; toDate = null; goToTop() },
+                        tagMatches = matchingTags,
+                        folderMatches = matchingFolders,
+                        root = root,
+                        folderCounts = counts,
+                        tagCounts = tagCounts,
+                        chooseTag = {
+                            tags = ArrayList((tags + it).distinct())
+                            query = ""
+                            focus.clearFocus()
+                            goToTop()
+                        },
+                        chooseFolder = {
+                            query = ""
+                            focus.clearFocus()
+                            openFolder(it)
+                        }
+                    )
+                } else {
+                    Surface(
+                        onClick = { searchOpen = true },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                        shape = CircleShape,
+                        color = c.surfaceContainerHigh
+                    ) {
+                        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Search, null, tint = c.onSurfaceVariant)
+                            Text("Search screenshots", color = c.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
             }
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            LazyRow(Modifier.graphicsLayer {
+                if (!selected && !searchOpen) alpha = 1f - .55f * retreat.value
+            }, horizontalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)
             ) {
                 items(filters, key = { it ?: "all" }) { path ->
@@ -326,12 +362,13 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(visible, key = { it.key }) { item ->
+                        itemsIndexed(visible, key = { _, item -> item.key }) { index, item ->
                             Thumbnail(item, item.key in s.selected, item.key in s.org.trash, dragging,
+                                Modifier.animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
                                 open = {
                                     if (selected) vm.select(item) else {
                                         focus.clearFocus()
-                                        preview = item.key
+                                        openViewer(visible, index)
                                     }
                                 },
                                 select = {
@@ -344,7 +381,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             }
         }
         AnimatedVisibility(visible = selected, modifier = Modifier.align(Alignment.BottomCenter)
-            .padding(horizontal = 6.dp, vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp).graphicsLayer {
+                translationY = size.height * retreat.value * .5f
+                alpha = 1f - retreat.value * .6f
+            },
             enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
             exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
         ) {
@@ -359,25 +399,6 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
         }
     }
 
-    val start = remember(visible, preview) { visible.indexOfFirst { it.key == preview } }
-    if (start >= 0) {
-        ScreenshotViewer(
-            items = visible,
-            initialPage = start,
-            root = root,
-            tags = s.org.tags,
-            marked = s.org.trash,
-            close = { preview = null },
-            move = if (allowMove) ({ item ->
-                preview = null
-                vm.select(item)
-                vm.destinations(true)
-            }) else null,
-            editTags = { vm.editTags(listOf(it)) },
-            mark = { item, marked -> vm.mark(listOf(item), marked) },
-            compare = { item -> preview = null; vm.compare(item) }
-        )
-    }
     if (tagPicker) {
         GalleryTagPicker(tagCounts.keys.sortedWith(String.CASE_INSENSITIVE_ORDER), tags,
             close = { tagPicker = false },
@@ -399,11 +420,11 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: Boolean,
-                      open: () -> Unit, select: () -> Unit) {
+                      modifier: Modifier, open: () -> Unit, select: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val inset by animateDpAsState(if (checked) 6.dp else 0.dp,
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
-    Box(Modifier.aspectRatio(1f).semantics { this.selected = checked }
+    Box(modifier.aspectRatio(1f).semantics { this.selected = checked }
         .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
         .combinedClickable(onClick = open, onLongClick = select, onLongClickLabel = "Select screenshot")) {
         val context = LocalContext.current
@@ -414,8 +435,11 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         val padding = inset.coerceAtLeast(0.dp)
         AsyncImage(thumbnail, item.name, Modifier.fillMaxSize().padding(padding)
             .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
-        if (checked) Emblem(Modifier.align(Alignment.TopStart).padding(3.dp).size(26.dp)) {
-            Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+        androidx.compose.animation.AnimatedVisibility(checked, Modifier.align(Alignment.TopStart).padding(3.dp),
+            enter = scaleIn(initialScale = .65f) + fadeIn(), exit = scaleOut(targetScale = .7f) + fadeOut()) {
+            Emblem(Modifier.size(26.dp)) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
+            }
         }
         if (marked) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = CircleShape,
             color = c.errorContainer) {
