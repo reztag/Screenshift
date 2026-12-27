@@ -62,4 +62,25 @@ class OrganizationTest {
         val replacement = a.copy(name="Different.png")
         assertEquals(a, org.withIdentities(mapOf(a.key to replacement)).identities[a.key])
     }
+
+    @Test fun scaleAndRoundTripAllMetadata() {
+        val pictures = List(6000) { i -> a.copy(id = i.toLong(), name = "Screenshot_${i}_capture.jpg",
+            path = root.path + "Topic${i%100}/", taken = 1711123045000L + i * 80391L, bytes = 221234L + i) }
+        val index = pictures.associateBy(Shot::key)
+        val tags = pictures.associate { shot ->
+            shot.key to (0..2).map { "Tag${(shot.id + it) % 150}" }.toSet()
+        }
+        val large = Org(tags = tags, black = true, hue = 118, review = ReviewState.start(ReviewMode.Newest, pictures))
+            .withIdentities(index)
+        val json = Json.encodeToString(large)
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(bytes).bufferedWriter().use { it.write(json) }
+        println("6000 images, 100 folders, 150 tags, 18000 links. Compressed snapshot bytes = ${bytes.size()}")
+        assertEquals(large, Json.decodeFromString<Org>(json))
+        val restored = restoreArchive(archive(root, large),root,Org(),pictures)
+        assertEquals(tags, restored.merged.tags)
+        assertEquals(118, restored.merged.hue)
+        assertTrue(restored.merged.black)
+        assertEquals(6000, restored.matched)
+    }
 }

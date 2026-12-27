@@ -16,6 +16,17 @@ android {
         versionName = "0.2.0"
     }
     buildFeatures { compose = true }
+    buildTypes {
+        create("personal") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            // Retain the phone-tested installation's identity for local updates.
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

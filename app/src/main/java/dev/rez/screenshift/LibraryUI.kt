@@ -251,7 +251,7 @@ private fun CollectionRow(
                     if (canManage && root.allows(folder.path)) {
                         DropdownMenuItem({ Text("Rename") }, { menu = false; rename() })
                     }
-                    if (canManage) DropdownMenuItem({ Text("Remove") }, { menu = false; remove() })
+                    if (canManage && root.allows(folder.path)) DropdownMenuItem({ Text("Remove") }, { menu = false; remove() })
                 }
             }
         }
@@ -365,8 +365,33 @@ private fun CollectionNameDialog(root: Root, paths: List<String>, source: String
 @Composable
 private fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
     Panel("Settings", close) {
+        var hue by remember(s.org.hue) { mutableFloatStateOf((s.org.hue ?: 265).toFloat()) }
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            item {
+                Column(Modifier.padding(horizontal = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("AMOLED black", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Switch(s.org.black, { enabled -> vm.change { it.copy(black = enabled) } })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Custom accent", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Switch(s.org.hue != null, { enabled -> vm.change { it.copy(hue = if (enabled) hue.toInt() else null) } })
+                    }
+                    if (s.org.hue != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).background(androidx.compose.ui.graphics.Color.hsl(hue,.62f,.81f), CircleShape))
+                            Slider(hue, { hue = it }, Modifier.weight(1f).padding(start = 12.dp),
+                                valueRange = 0f..359f, onValueChangeFinished = { vm.change { it.copy(hue = hue.toInt()) } })
+                        }
+                    }
+                    Text("Gallery columns", style = MaterialTheme.typography.titleMedium)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                        for (n in 3..6) SegmentedButton(s.org.columns == n, { vm.columns(n) },
+                            SegmentedButtonDefaults.itemShape(n - 3, 4)) { Text(n.toString()) }
+                    }
+                }
+            }
             item {
                 FolderRow("Screenshot folder", s.root?.path.orEmpty().trimEnd('/')) { close(); vm.refresh(true) }
             }
@@ -376,7 +401,7 @@ private fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> 
                 }
             }
             item {
-                FolderRow("Back up library metadata", "Save tags, pins, collections and grid size") { close(); vm.backup() }
+                FolderRow("Back up library metadata", "Save tags, pins, collections and preferences") { close(); vm.backup() }
             }
             item {
                 FolderRow("Restore library metadata", "Open a Screenshift backup") { close(); vm.restore() }

@@ -58,8 +58,11 @@ fun ScreenshotViewer(
                         val dy = ((ih * fit * zoom - h) / 2).coerceAtLeast(0f)
                         offset = Offset(shift.x.coerceIn(-dx, dx), shift.y.coerceIn(-dy, dy))
                     }
-                    val transform = rememberTransformableState { factor: Float, pan: Offset, _: Float ->
-                        if (current) adjust(zoom * factor, offset * factor + pan)
+                    val transform = rememberTransformableState { centroid: Offset, factor: Float, pan: Offset, _: Float ->
+                        if (current) {
+                            val anchor = centroid - Offset(w / 2, h / 2)
+                            adjust(zoom * factor, (offset - anchor) * factor + anchor + pan)
+                        }
                     }
                     val request = remember(item.key, item.generation) {
                         ImageRequest.Builder(ctx).data(item.uri).size(2048, 6144).build()

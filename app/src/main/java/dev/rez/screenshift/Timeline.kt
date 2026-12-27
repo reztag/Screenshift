@@ -35,7 +35,7 @@ fun monthIndex(items: List<Shot>): Map<YearMonth?, Int> {
 }
 
 @Composable
-fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, content: @Composable (Boolean) -> Unit) {
+fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, showHint: Boolean, content: @Composable (Boolean) -> Unit) {
     val months = remember(items) { monthIndex(items) }
     val years = remember(months) {
         months.entries.filter { it.key != null }.distinctBy { it.key!!.year }
@@ -57,7 +57,7 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, content: @Compo
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("Hold to select", Modifier.padding(end = 10.dp),
+        if (showHint) Text("Hold to select", Modifier.padding(end = 10.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {

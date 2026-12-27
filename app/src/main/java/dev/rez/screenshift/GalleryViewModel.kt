@@ -121,7 +121,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 data.update { it.copy(message = "Couldn’t complete the action (${e.javaClass.simpleName}). Check access and retry.",
-                    plan = null, awaiting = false, destinationOpen = false) }
+                    plan = null, awaiting = false, destinationOpen = false, trashBatch = emptyList()) }
             } finally {
                 data.update { it.copy(activity = null, progress = null) }
                 if (current.plan == null) refresh()
@@ -198,6 +198,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             val saved = withContext(Dispatchers.IO) { runCatching { repo.save(report) }.isSuccess }
             if (current.access == Access.Full) {
                 val moved = checks.filter { it.moved }.associate { it.before.key to it.after!! }
+                index = index + moved
                 change { org ->
                     val updated = org.copy(moves = org.moves - moved.keys,
                         identities = org.identities + moved.filterKeys { it in org.identities },
@@ -221,7 +222,10 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun notifyUser(text: String) = data.update { it.copy(message = text) }
     fun columns(n: Int) = change { it.copy(columns = n.coerceIn(3, 6)) }
-    fun editTags(items: List<Shot>) = data.update { it.copy(editing = items) }
+    fun editTags(items: List<Shot>) {
+        if (items.isNotEmpty() && current.access != Access.Full) return notifyUser("Allow all photos to edit tags.")
+        data.update { it.copy(editing = items) }
+    }
     fun compare(item: Shot?) = data.update { it.copy(nearby = item) }
     fun browse(filter: String) = data.update { it.copy(filter = filter, navigate = "Gallery") }
     fun consumeFilter() = data.update { it.copy(filter = null) }

@@ -47,7 +47,9 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     NavigationBarItem(route == name, { if (route != name) open(name) },
                         icon = {
                             when (name) {
-                                "Gallery" -> Icon(painterResource(R.drawable.shift_mono), null, Modifier.size(38.dp))
+                                "Gallery" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                    Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
+                                }
                                 "Organize" -> Icon(Icons.Rounded.Star, null)
                                 else -> Icon(painterResource(R.drawable.folder), null)
                             }
@@ -91,7 +93,7 @@ fun RestorePanel(restore: Restore, vm: GalleryViewModel) {
         Text("${restore.matched} matched  ·  ${restore.missing} unavailable  ·  ${restore.choices.size - next} to review",
             Modifier.padding(16.dp))
         if (match == null) {
-            Text("Merge tags and collections, and use the saved pins and grid size. Images and pending actions stay untouched.",
+            Text("Merge tags and collections, and use the saved pins, colors and grid size. Images and pending actions stay untouched.",
                 Modifier.padding(16.dp))
             ActionButton({ vm.finishRestore(result) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Text("Merge metadata") }
         } else {

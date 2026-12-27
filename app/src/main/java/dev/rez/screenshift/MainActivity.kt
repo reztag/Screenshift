@@ -62,8 +62,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContent {
-            ScreenshiftTheme {
-                val s by model.state.collectAsStateWithLifecycle()
+            val s by model.state.collectAsStateWithLifecycle()
+            ScreenshiftTheme(hue = s.org.hue, black = s.org.black) {
                 val access = rememberLauncherForActivityResult(RequestMultiplePermissions()) { model.resume() }
                 val write = rememberLauncherForActivityResult(StartIntentSenderForResult()) {
                     model.onAuthorization(it.resultCode == RESULT_OK)
@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                 if (s.trashBatch.isNotEmpty() && !s.awaiting) {
                     val cancel = { model.trashResult(false) }
                     AlertDialog(onDismissRequest = cancel, title = { Text("Move to Android trash?") },
-                        text = { Text("${s.trashBatch.size} verified images will go to trash. You can recover them from your gallery until Android empties the trash.") },
+                        text = { Text("${s.trashBatch.size} of ${s.org.trash.size} marked images will go to trash. You can recover them from your gallery until Android empties the trash.") },
                         dismissButton = { TextButton(cancel) { Text("Cancel") } },
                         confirmButton = { ActionButton({ model.trash { trash.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Move to trash") } })
                 }

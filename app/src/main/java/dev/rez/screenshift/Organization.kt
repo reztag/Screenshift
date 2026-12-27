@@ -13,6 +13,8 @@ import java.util.zip.GZIPOutputStream
 @Serializable
 data class Org(
     val columns: Int = 4,
+    val hue: Int? = null,
+    val black: Boolean = false,
     val tags: Map<String, Set<String>> = emptyMap(),
     val tagColors: Map<String, Int> = emptyMap(),
     val recent: List<String> = emptyList(),
@@ -92,7 +94,8 @@ fun Org.renamed(old: String, target: String, root: Root): Org {
 @Serializable
 data class Archive(
     val root: Root, val columns: Int, val pins: List<String>, val folders: Set<String>,
-    val tagColors: Map<String, Int>, val tagged: List<Tagged>, val version: Int = 1
+    val tagColors: Map<String, Int>, val tagged: List<Tagged>, val version: Int = 1,
+    val hue: Int? = null, val black: Boolean = false
 )
 @Serializable
 data class Tagged(val shot: Shot, val labels: Set<String>)
@@ -100,14 +103,15 @@ data class Ambiguous(val labels: Set<String>, val candidates: List<Shot>)
 data class Restore(val merged: Org, val choices: List<Ambiguous>, val missing: Int, val matched: Int)
 
 fun archive(root: Root, org: Org) = Archive(root, org.columns, org.pins, org.folders, org.tagColors,
-    org.tags.mapNotNull { (key, labels) -> org.identities[key]?.let { Tagged(it, labels) } })
+    org.tags.mapNotNull { (key, labels) -> org.identities[key]?.let { Tagged(it, labels) } },
+    hue = org.hue, black = org.black)
 
 fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Restore {
     require(file.version == 1 && file.columns in 3..6)
     fun folder(path: String): String {
-        require(file.root.allows(path) && path != file.root.path)
+        require(path.startsWith(file.root.path) && path != file.root.path && Root.supported(path))
         val name = path.removePrefix(file.root.path).removeSuffix("/")
-        require(validName(name))
+        require(name.split('/').all(::validName))
         return root.path + name + "/"
     }
     val byName = items.groupBy { it.name to it.bytes }
@@ -130,6 +134,7 @@ fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Rest
         }
     }
     return Restore(org.copy(tags = result, tagColors = file.tagColors + org.tagColors,
+        hue = file.hue?.coerceIn(0,359), black = file.black,
         columns = file.columns, pins = (file.pins.map(::folder) + org.pins).distinct().take(5),
         folders = org.folders + file.folders.map(::folder)), uncertain, missing, matched)
 }

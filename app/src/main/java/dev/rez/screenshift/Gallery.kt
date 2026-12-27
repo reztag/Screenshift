@@ -36,6 +36,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -68,7 +70,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     var menu by remember { mutableStateOf(false) }
     var densityMenu by remember { mutableStateOf(false) }
     var folder by rememberSaveable(root) { mutableStateOf<String?>(null) }
-    var tags by rememberSaveable(root) { mutableStateOf(arrayListOf<String>()) }
+    var tags by rememberSaveable(root) { mutableStateOf<List<String>>(emptyList()) }
     var query by rememberSaveable(root) { mutableStateOf("") }
     var searchOpen by rememberSaveable(root) { mutableStateOf(false) }
     var tagPicker by remember { mutableStateOf(false) }
@@ -287,7 +289,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             } else if (visible.isNotEmpty()) {
                 val haptic = LocalHapticFeedback.current
                 val latestColumns by rememberUpdatedState(columns)
-                Timeline(visible, grid) { dragging ->
+                Timeline(visible, grid, !selected) { dragging ->
                     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
                         .pointerInput(root) {
                             awaitEachGesture {
@@ -404,11 +406,14 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
     Box(Modifier.aspectRatio(1f).semantics { this.selected = checked }
         .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
         .combinedClickable(onClick = open, onLongClick = select, onLongClickLabel = "Select screenshot")) {
-        run {
-            val padding = inset.coerceAtLeast(0.dp)
-            AsyncImage(item.uri, item.name, Modifier.fillMaxSize().padding(padding)
-                .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
+        val context = LocalContext.current
+        val thumbnail = remember(item.key, item.generation, dragging) {
+            if (dragging) coil3.request.ImageRequest.Builder(context).data(item.uri).size(112,112).build()
+            else item.uri
         }
+        val padding = inset.coerceAtLeast(0.dp)
+        AsyncImage(thumbnail, item.name, Modifier.fillMaxSize().padding(padding)
+            .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
         if (checked) Emblem(Modifier.align(Alignment.TopStart).padding(3.dp).size(26.dp)) {
             Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
         }
@@ -581,7 +586,10 @@ private fun SelectionTools(clear: () -> Unit, move: (() -> Unit)?, tag: () -> Un
                 Icon(if (marked) Icons.Rounded.Check else Icons.Rounded.Delete,
                     if (marked) "Unmark selected for deletion" else "Mark selected for deletion")
             }
-            ActionButton(review) {
+            if (LocalDensity.current.fontScale > 1.1f ||
+                androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 350.dp.roundToPx() }) {
+                FilledIconButton(review) { Icon(Icons.Rounded.PlayArrow, "Review selected") }
+            } else ActionButton(review) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Review")

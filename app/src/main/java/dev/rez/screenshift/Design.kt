@@ -33,17 +33,37 @@ private val citron = Color(0xffdef591)
 @Composable
 fun ScreenshiftTheme(
     wallpaper: Boolean = true,
+    hue: Int? = null,
+    black: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val palette = when {
-        wallpaper && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
+    val baseColors = when {
+        wallpaper && hue == null && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
         else -> darkColorScheme(
             primary = lilac, onPrimary = ink, primaryContainer = Color(0xff493884),
             onPrimaryContainer = Color(0xffe9dfff), tertiary = citron, onTertiary = Color(0xff263403),
             tertiaryContainer = Color(0xff39491d), onTertiaryContainer = citron,
             surface = Color(0xff141319), surfaceContainer = Color(0xff23212d)
         )
+    }
+    val palette = remember(baseColors, hue, black) {
+        val colors = if (hue == null) baseColors else {
+            fun tone(light: Float, saturation: Float = .62f, shift: Int = 0) =
+                Color.hsl(((hue + shift) % 360).toFloat(), saturation, light)
+            baseColors.copy(
+                primary = tone(.81f), onPrimary = tone(.15f),
+                primaryContainer = tone(.30f,.45f), onPrimaryContainer = tone(.93f),
+                secondary = tone(.81f,.35f), onSecondary = tone(.15f,.35f),
+                secondaryContainer = tone(.26f,.23f), onSecondaryContainer = tone(.93f,.35f),
+                tertiary = tone(.81f,.65f,145), onTertiary = tone(.13f,.65f,145),
+                tertiaryContainer = tone(.24f,.46f,145), onTertiaryContainer = tone(.90f,.70f,145),
+                surface = tone(.075f,.12f), surfaceContainer = tone(.14f,.13f),
+                surfaceContainerLow = tone(.11f,.12f), surfaceContainerHigh = tone(.18f,.12f)
+            )
+        }
+        if (black) colors.copy(background = Color.Black, surface = Color.Black,
+            surfaceContainerLowest = Color.Black) else colors
     }
     val type = remember {
         val base = Typography()
