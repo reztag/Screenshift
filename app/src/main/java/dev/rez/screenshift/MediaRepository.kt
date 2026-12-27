@@ -118,6 +118,25 @@ class MediaRepository(private val context: Context) {
     fun permissionRequest(plan: Plan) =
         MediaStore.createWriteRequest(resolver, plan.ready.map { it.uri }).intentSender
 
+    fun trashRequest(items: List<Shot>): android.content.IntentSender {
+        require(items.size in 1..2000 && context.access() == Access.Full)
+        check(items.all { it.matchesSource(read(it)) })
+        return MediaStore.createTrashRequest(resolver, items.map { it.uri }, true).intentSender
+    }
+
+    fun trashed(items: List<Shot>): Set<String> {
+        val args = android.os.Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        return items.filter { item ->
+            runCatching {
+                resolver.query(item.uri, arrayOf(C.IS_TRASHED), args, null)?.use {
+                    it.moveToFirst() && it.getInt(0) == 1
+                } == true
+            }.getOrDefault(false)
+        }.mapTo(mutableSetOf()) { it.key }
+    }
+
     private fun occupied(item: Shot, target: String): Boolean {
         val where = "${C.RELATIVE_PATH} = ? AND ${C.DISPLAY_NAME} = ?"
         return query(images(item.volume), arrayOf(C._ID), where, arrayOf(target, item.name)).use {

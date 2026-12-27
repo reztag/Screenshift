@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android)
     alias(libs.plugins.compose)
     alias(libs.plugins.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "dev.rez.screenshift"
         minSdk = 30
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -22,6 +23,9 @@ android {
 }
 
 dependencies {
+    implementation(libs.room)
+    ksp(libs.compiler)
+    implementation(libs.navigation)
     implementation(platform(libs.compose.bom))
     implementation(libs.material3)
     implementation(libs.icons)

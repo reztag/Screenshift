@@ -2,6 +2,8 @@ package dev.rez.screenshift
 
 import android.app.Application
 import android.content.IntentSender
+import android.net.Uri
+import kotlinx.serialization.json.Json
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -21,12 +23,24 @@ data class GalleryState(
     val activity: String? = null,
     val report: Report? = null,
     val showingReport: Boolean = false,
+    val org: Org = Org(),
+    val navigate: String? = null,
+    val filter: String? = null,
+    val editing: List<Shot> = emptyList(),
+    val nearby: Shot? = null,
+    val trashBatch: List<Shot> = emptyList(),
+    val restoring: Restore? = null,
+    val progress: Pair<Int, Int>? = null,
     val message: String? = null
 ) {
     val busy get() = activity != null || awaiting
 }
 
 class GalleryViewModel(app: Application) : AndroidViewModel(app) {
+    private val store by lazy { (app as ScreenshiftApp).store }
+    private var loaded: Root? = null
+    private var index = emptyMap<String, Shot>()
+    val requests = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.BUFFERED)
     private val repo = MediaRepository(app)
     private val data = MutableStateFlow(GalleryState())
     val state = data.asStateFlow()
@@ -41,6 +55,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             scan?.cancel()
             watch?.cancel()
             watch = null
+            loaded = null
             val old = current
             data.value = GalleryState(access = access, loading = access != Access.Denied,
                 activity = old.activity, message = if (old.awaiting) "Photo access changed. Move cancelled." else null)
@@ -75,10 +90,14 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 } else null
                 val choices = if (choosing) withContext(Dispatchers.IO) { repo.discover() } else emptyList()
                 val items = if (!choosing) withContext(Dispatchers.IO) { repo.list(root) } else current.items
-                val keys = items.mapTo(hashSetOf()) { it.key }
+                val metadata = if (!choosing && root != loaded) store.load(root) else null
+                ensureActive()
+                if (metadata != null) loaded = root
+                index = items.associateBy { it.key }
+                val keys = index.keys
                 data.update {
                     val selected = it.selected.intersect(keys)
-                    it.copy(root = root, picking = choosing, choices = choices, items = items,
+                    it.copy(org = metadata ?: it.org, root = root, picking = choosing, choices = choices, items = items,
                         selected = selected, loading = false, report = report,
                         destinationOpen = it.destinationOpen && selected.isNotEmpty())
                 }
@@ -104,15 +123,18 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 data.update { it.copy(message = "Couldn’t complete the action (${e.javaClass.simpleName}). Check access and retry.",
                     plan = null, awaiting = false, destinationOpen = false) }
             } finally {
-                data.update { it.copy(activity = null) }
+                data.update { it.copy(activity = null, progress = null) }
                 if (current.plan == null) refresh()
             }
         }
     }
 
     fun choose(root: Root) = work("Opening folder…") {
+        val metadata = store.load(root)
         repo.choose(root)
-        data.update { it.copy(root = root, picking = false, items = emptyList(), selected = emptySet()) }
+        loaded = root
+        index = emptyMap()
+        data.update { GalleryState(root = root, org = metadata, access = it.access, activity = it.activity) }
     }
 
     fun select(shot: Shot) {
@@ -128,7 +150,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun clear() = data.update { it.copy(selected = emptySet()) }
     fun dismissMessage() = data.update { it.copy(message = null) }
     fun showReport(open: Boolean) = data.update { it.copy(showingReport = open) }
-    fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open, plan = null) }
+    fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open && it.selected.isNotEmpty(), plan = null) }
 
     fun prepare(target: String, checksum: Boolean) {
         val s = current
@@ -167,16 +189,155 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 for ((index, shot) in plan.ready.withIndex()) {
                     ensureActive()
-                    data.update { it.copy(activity = "Moving ${index + 1} of ${plan.ready.size}") }
-                    checks += repo.move(plan, shot)
+                    data.update { it.copy(progress = index to plan.ready.size) }
+                    checks += repo.move(plan.copy(target = plan.destinations[shot.key] ?: plan.target), shot)
+                    data.update { it.copy(progress = (index + 1) to plan.ready.size) }
                 }
             }
             val report = Report(System.currentTimeMillis(), checks, plan.conflicts.size + plan.alreadyHere)
             val saved = withContext(Dispatchers.IO) { runCatching { repo.save(report) }.isSuccess }
             if (current.access == Access.Full) {
+                val moved = checks.filter { it.moved }.associate { it.before.key to it.after!! }
+                change { org ->
+                    val updated = org.copy(moves = org.moves - moved.keys,
+                        identities = org.identities + moved.filterKeys { it in org.identities },
+                        folders = org.folders + moved.values.map { it.path }.filter { it != plan.root.path })
+                    if (plan.renameFrom != null && plan.conflicts.isEmpty() && moved.size == plan.ready.size)
+                        updated.renamed(plan.renameFrom, plan.target, plan.root) else updated
+                }
                 data.update { it.copy(selected = emptySet(), showingReport = true, report = report,
                     message = if (saved) null else "This report could not be saved for later.") }
             }
         }
+    }
+
+    fun change(transform: (Org) -> Org) {
+        val root = current.root ?: return
+        if (loaded != root) return
+        val next = transform(current.org).withIdentities(index)
+        data.update { it.copy(org = next) }
+        store.save(root, next) { notifyUser("Storage error. Your latest changes may not be saved.") }
+    }
+
+    fun notifyUser(text: String) = data.update { it.copy(message = text) }
+    fun columns(n: Int) = change { it.copy(columns = n.coerceIn(3, 6)) }
+    fun editTags(items: List<Shot>) = data.update { it.copy(editing = items) }
+    fun compare(item: Shot?) = data.update { it.copy(nearby = item) }
+    fun browse(filter: String) = data.update { it.copy(filter = filter, navigate = "Gallery") }
+    fun consumeFilter() = data.update { it.copy(filter = null) }
+    fun navigated() = data.update { it.copy(navigate = null) }
+
+    fun reviewSelected(items: List<Shot>) {
+        change { it.copy(review = ReviewState.selected(items)) }
+        data.update { it.copy(navigate = "Organize", selected = emptySet()) }
+    }
+
+    fun mark(items: List<Shot>, marked: Boolean) {
+        val keys = items.mapTo(hashSetOf()) { it.key }
+        change {
+            if (marked) it.copy(trash = it.trash + keys, moves = it.moves - keys)
+            else it.copy(trash = it.trash - keys)
+        }
+    }
+
+    fun renameFolder(path: String, target: String) {
+        val root = current.root ?: return
+        if (current.access != Access.Full || !root.allows(path) || path == root.path || !root.allows(target)) return
+        val images = current.items.filter { it.path == path }
+        if (images.isEmpty()) {
+            change { it.renamed(path, target, root) }
+            return
+        }
+        if (images.size > 2000) return notifyUser("Move some images in smaller groups first. Android allows 2,000 per request.")
+        work("Checking collection…") {
+            val plan = withContext(Dispatchers.IO) { repo.plan(root, target, images, false) }
+            data.update { it.copy(plan = plan.copy(renameFrom = path)) }
+        }
+    }
+
+    private fun queued(keys: Collection<String>): List<Shot> = keys.mapNotNull { key ->
+        index[key]?.takeIf { item -> current.org.identities[key]?.matchesSource(item) == true }
+    }.take(2000)
+
+    fun applyMoves() {
+        val root = current.root ?: return
+        val moves = current.org.moves
+        val items = queued(moves.keys - current.org.trash)
+        if (items.isEmpty()) return notifyUser("The queued images changed or are unavailable. Clear the queue and select them again.")
+        work("Checking destinations…") {
+            val plans = withContext(Dispatchers.IO) {
+                items.groupBy { moves.getValue(it.key) }.map { (path, shots) -> repo.plan(root, path, shots, false) }
+            }
+            val plan = plans.first().copy(ready = plans.flatMap { it.ready }, conflicts = plans.flatMap { it.conflicts },
+                alreadyHere = plans.sumOf { it.alreadyHere }, destinations = moves)
+            data.update { it.copy(plan = plan) }
+        }
+    }
+
+    fun confirmTrash() {
+        val batch = queued(current.org.trash)
+        if (batch.isEmpty() || current.access != Access.Full)
+            return notifyUser("Check full photo access. Changed or unavailable files must be selected again.")
+        data.update { it.copy(trashBatch = batch) }
+    }
+
+    fun trash(launch: (IntentSender) -> Unit) {
+        val batch = current.trashBatch
+        work("Checking images…") {
+            val sender = withContext(Dispatchers.IO) { repo.trashRequest(batch) }
+            data.update { it.copy(awaiting = true) }
+            launch(sender)
+        }
+    }
+
+    fun trashResult(ok: Boolean) {
+        val batch = current.trashBatch
+        data.update { it.copy(trashBatch = emptyList(), awaiting = false) }
+        if (!ok || batch.isEmpty()) return
+        work("Verifying trash…") {
+            val verified = withContext(Dispatchers.IO) { repo.trashed(batch) }
+            change { it.copy(trash = it.trash - verified, moves = it.moves - verified) }
+            notifyUser("Verified ${verified.size} of ${batch.size} in Android trash.")
+        }
+    }
+
+    fun backup() { requests.trySend("backup") }
+    fun restore() { requests.trySend("restore") }
+    fun export(uri: Uri) {
+        val root = current.root ?: return
+        val org = current.org
+        work("Saving metadata…") {
+            withContext(Dispatchers.IO) {
+                checkNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "wt"))
+                    .bufferedWriter().use { it.write(Json.encodeToString(archive(root, org))) }
+            }
+            notifyUser("Saved tags, folders, pins and grid size. The backup contains no image files.")
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        val root = current.root ?: return
+        val s = current
+        work("Matching screenshots…") {
+            val restore = withContext(Dispatchers.IO) {
+                val bytes = checkNotNull(getApplication<Application>().contentResolver.openInputStream(uri)).use {
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(16384)
+                    while (true) {
+                        val n = it.read(buffer)
+                        if (n < 0) break
+                        require(out.size() + n <= 16 * 1024 * 1024)
+                        out.write(buffer, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                restoreArchive(Json.decodeFromString<Archive>(bytes.decodeToString()), root, s.org, s.items)
+            }
+            data.update { it.copy(restoring = restore) }
+        }
+    }
+    fun finishRestore(org: Org?) {
+        if (org != null) change { org }
+        data.update { it.copy(restoring = null) }
     }
 }

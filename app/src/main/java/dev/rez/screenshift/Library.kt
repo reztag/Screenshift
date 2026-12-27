@@ -62,7 +62,8 @@ val latestFirst = compareByDescending<Shot> { it.time }.thenByDescending { it.id
 
 data class Plan(
     val root: Root, val target: String, val ready: List<Shot>,
-    val conflicts: List<Shot>, val alreadyHere: Int, val checksum: Boolean
+    val conflicts: List<Shot>, val alreadyHere: Int, val checksum: Boolean,
+    val destinations: Map<String, String> = emptyMap(), val renameFrom: String? = null
 )
 
 fun planMove(root: Root, target: String, selected: List<Shot>, occupied: Collection<String>, hash: Boolean): Plan {
