@@ -1,5 +1,11 @@
 # Screenshift progress
 
+## 0.3.0 • Gallery and viewer redesign
+
+- Simplified the gallery to two header rows. Added a collection sheet, visual grid density chooser, swipeable Library pages and press-and-glide navigation.
+- Viewer motion uses the current thumbnail bounds. Controls have their own space. Tap the date for details or use Open in for an Android read-only view intent.
+- Inspected synthetic previews, built the personal APK, verified its signature and alignment and installed over 0.2.1 on the iQOO. Gesture feel, thumbnail return after paging and third-party viewer behavior await owner review. No automated media interactions.
+
 ## 0.2.1 • Motion and predictive back
 
 - Added predictive back to viewer, comparison, folder picker, review and pending trash. Search, folder filters and selection respond to back progress. Navigation Compose handles tab transitions.

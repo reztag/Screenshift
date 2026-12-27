@@ -4,10 +4,12 @@ An offline, dark-only Android screenshot organizer. Requires Android 11 or later
 
 ## Use the app
 
-- **Gallery** opens the folder you confirm. Pinch the grid or use the density menu for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to start multi-select.
-- **Viewer** opens on tap. Swipe horizontally for adjacent images, pinch or double-tap to zoom, tap to hide controls and swipe down while unzoomed to close. The info button shows details.
+Tap a bottom tab or hold one until the haptic tick and glide across the bar to change sections.
+
+- **Gallery** opens the folder you confirm. Tap the folder pill to filter collections. Pinch the grid or tap the grid icon for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to start multi-select.
+- **Viewer** opens from the thumbnail. Swipe horizontally for adjacent images, pinch or double-tap to zoom, tap to hide controls and swipe down while unzoomed to close. Tap the date for details. The arrow leaving a square opens Android’s app chooser with temporary read access to this image. The paper plane shares it.
 - **Organize** offers a shuffled pass, newest first, oldest first and resume. Swipe right to skip, left to mark for trash, or up to file. Tap a pin to queue a move. Undo reverses the last review decision before applying it. Compare nearby starts with five minutes on either side.
-- **Library** manages physical collections, pins and colored tags. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice, backups and reports.
+- **Library** manages physical collections, pins and colored tags. Swipe between Collections and Tags or tap the tabs. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice, backups and reports.
 
 On Android phones with predictive back enabled, start an edge swipe to preview the previous screen. Slide back to the edge to cancel. In review, the action label and a haptic tick signal when you have dragged far enough. Return the image to the center before releasing to cancel.
 
