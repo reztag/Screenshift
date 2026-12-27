@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Screenshift</string>
+    <color name="icon_background">#332965</color>
+    <style name="Theme.Screenshift" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorBackground">@color/startup</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/startup</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <color name="startup">#141319</color>
+</resources>

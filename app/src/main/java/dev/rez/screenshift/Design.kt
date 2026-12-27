@@ -1,0 +1,123 @@
+package dev.rez.screenshift
+
+import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val ink = Color(0xff31235e)
+private val lilac = Color(0xffc6b5ff)
+private val apricot = Color(0xffffb079)
+private val citron = Color(0xffdef591)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ScreenshiftTheme(
+    wallpaper: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = when {
+        wallpaper && Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(context)
+        else -> darkColorScheme(
+            primary = lilac, onPrimary = ink, primaryContainer = Color(0xff493884),
+            onPrimaryContainer = Color(0xffe9dfff), tertiary = citron, onTertiary = Color(0xff263403),
+            tertiaryContainer = Color(0xff39491d), onTertiaryContainer = citron,
+            surface = Color(0xff141319), surfaceContainer = Color(0xff23212d)
+        )
+    }
+    val type = remember {
+        val base = Typography()
+        base.copy(
+            displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-1.6).sp),
+            headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1.2).sp),
+            headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+            titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+            bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+        )
+    }
+    MaterialExpressiveTheme(colorScheme = palette, typography = type,
+        motionScheme = MotionScheme.expressive(), content = content)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ActionButton(onClick: () -> Unit, modifier: Modifier = Modifier,
+                 content: @Composable RowScope.() -> Unit) {
+    Button(onClick = onClick, modifier = modifier.heightIn(min = 52.dp),
+        shapes = ButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(16.dp)),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp), content = content)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun Emblem(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.background(MaterialTheme.colorScheme.tertiaryContainer,
+        MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onTertiaryContainer) {
+            content()
+        }
+    }
+}
+
+// A pair of overlapping photo prints. The same silhouette appears on the launcher.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PhotoPrints() {
+    val preview = LocalInspectionMode.current
+    var ready by remember { mutableStateOf(preview) }
+    LaunchedEffect(Unit) { ready = true }
+    val spread by animateFloatAsState(if (ready) 1f else 0f,
+        MaterialTheme.motionScheme.slowSpatialSpec(), label = "Fan out prints")
+    Box(Modifier.size(276.dp, 222.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset((-39).dp, (-6).dp).graphicsLayer { rotationZ = -15f * spread }
+            .size(132.dp, 168.dp).background(lilac, RoundedCornerShape(26.dp))) {
+            Box(Modifier.padding(13.dp).fillMaxSize().background(ink, RoundedCornerShape(17.dp)))
+            Box(Modifier.align(Alignment.TopStart).offset(23.dp, 28.dp)
+                .size(42.dp).background(citron, MaterialShapes.Flower.toShape()))
+        }
+        Box(Modifier.offset(25.dp, 6.dp).graphicsLayer { rotationZ = 10f * spread }
+            .size(142.dp, 174.dp).background(ink, RoundedCornerShape(26.dp)).padding(10.dp)) {
+            Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(Color(0xffe9e1ff))) {
+                val w = size.width
+                val h = size.height
+                drawCircle(apricot, w * .17f, Offset(w * .67f, h * .28f))
+                drawPath(Path().apply {
+                    moveTo(0f, h * .42f)
+                    cubicTo(w * .38f, h * .31f, w * .48f, h * .79f, w, h * .58f)
+                    lineTo(w, h); lineTo(0f, h); close()
+                }, lilac)
+                drawPath(Path().apply {
+                    moveTo(0f, h * .82f)
+                    cubicTo(w * .33f, h * .91f, w * .61f, h * .48f, w, h * .53f)
+                    lineTo(w, h); lineTo(0f, h); close()
+                }, Color(0xff714ed8))
+            }
+        }
+        Box(Modifier.align(Alignment.BottomEnd).offset((-8).dp, (-6).dp).rotate(-12f)
+            .size(78.dp).background(citron, MaterialShapes.Cookie9Sided.toShape()), Alignment.Center) {
+            Icon(Icons.Rounded.Check, null, Modifier.size(40.dp), tint = ink)
+        }
+        Box(Modifier.align(Alignment.TopEnd).size(40.dp).background(apricot, MaterialShapes.SoftBurst.toShape()))
+    }
+}
