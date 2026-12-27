@@ -3,10 +3,15 @@ package dev.rez.screenshift
 import androidx.compose.foundation.*
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import java.time.format.TextStyle
+import java.util.Locale
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -126,24 +131,81 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, tools: @Composa
         }
     }
     if (jump) Panel("Jump to month", { jump = false }) {
-        val starts = remember(months) { months.values.toList() }
-        val active = starts.indexOfLast { it <= top }.coerceAtLeast(0)
-        LazyColumn(Modifier.weight(1f, fill = false),
-            state = androidx.compose.foundation.lazy.rememberLazyListState((active - 2).coerceAtLeast(0)),
-            contentPadding = PaddingValues(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            itemsIndexed(starts) { i, index ->
-                val current = i == active
-                Surface(onClick = { jump = false; grid.requestScrollToItem(index) },
-                    shape = groupCorners(i, starts.size),
-                    color = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (current) Icons.Rounded.Check else Icons.Rounded.DateRange, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(date(items[index].time, "MMMM yyyy"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text(((starts.getOrNull(i + 1) ?: items.size) - index).toString(), style = MaterialTheme.typography.bodyMedium)
+        MonthChooser(months, items.size, top) { index ->
+            jump = false
+            grid.requestScrollToItem(index)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.MonthChooser(months: Map<YearMonth?, Int>, total: Int, top: Int, jump: (Int) -> Unit) {
+    val counts = remember(months, total) {
+        val entries = months.entries.toList()
+        entries.mapIndexed { i, entry ->
+            entry.key to ((entries.getOrNull(i + 1)?.value ?: total) - entry.value)
+        }.toMap()
+    }
+    val current = months.entries.lastOrNull { it.value <= top }?.key
+    val years = remember(months) { months.keys.mapNotNull { it?.year }.distinct().sortedDescending() }
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (years.isNotEmpty()) key(years) {
+            val initial = years.indexOf(current?.year).coerceAtLeast(0)
+            val pager = rememberPagerState(initial) { years.size }
+            val strip = rememberLazyListState((initial - 1).coerceAtLeast(0))
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(pager.currentPage) {
+                strip.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+            }
+            LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(years.size) { index ->
+                    val selected = index == pager.currentPage
+                    Surface(selected, onClick = { scope.launch { pager.animateScrollToPage(index) } },
+                        color = if (selected) c.primary else c.surfaceContainerHigh, shape = CircleShape) {
+                        Text(years[index].toString(), Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+            HorizontalPager(pager, modifier = Modifier.fillMaxWidth()) { page ->
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(4) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            repeat(3) { col ->
+                                val month = YearMonth.of(years[page], row * 3 + col + 1)
+                                val index = months[month]
+                                val active = month == current
+                                Surface(onClick = { index?.let(jump) }, enabled = index != null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(if (active) 28.dp else 16.dp),
+                                    color = when {
+                                        active -> c.primaryContainer
+                                        index == null -> c.surfaceContainer
+                                        else -> c.surfaceContainerHigh
+                                    }) {
+                                    Column(Modifier.heightIn(min = 68.dp).padding(vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center) {
+                                        Text(month.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (index == null) c.onSurface.copy(.34f) else LocalContentColor.current)
+                                        if (index != null) Text(counts.getValue(month).toString(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (active) c.onPrimaryContainer else c.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        months[null]?.let { index ->
+            TextButton({ jump(index) }, Modifier.padding(horizontal = 16.dp)) {
+                Text("Unknown date  ·  ${counts[null]}")
             }
         }
     }

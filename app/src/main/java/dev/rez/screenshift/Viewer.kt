@@ -186,14 +186,77 @@ fun ScreenshotViewer(
             }
         }
         if (details) Panel("Image details", { details = false }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(shot.name, style = MaterialTheme.typography.titleMedium)
-                Text(root.label(shot.path))
-                Text(shot.path)
-                Text(date(shot.time))
-                Text("${shot.width} × ${shot.height} px  ·  ${android.text.format.Formatter.formatFileSize(ctx, shot.bytes ?: 0)}")
-                Text(tags[shot.key].orEmpty().joinToString(" ") { "#$it" })
+            ImageDetails(shot, root, tags[shot.key].orEmpty()) {
+                details = false
+                editTags(shot)
             }
+        }
+    }
+}
+
+@Composable
+private fun ImageDetails(shot: Shot, root: Root, labels: Set<String>, editTags: () -> Unit) {
+    val ctx = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    val dimensions = if ((shot.width ?: 0) > 0 && (shot.height ?: 0) > 0)
+        "${shot.width} × ${shot.height} px" else "Unknown"
+    val size = shot.bytes?.let { android.text.format.Formatter.formatFileSize(ctx, it) } ?: "Unknown"
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = RoundedCornerShape(24.dp), color = c.primaryContainer) {
+            Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                Text(date(shot.time, "EEEE, d MMM yyyy"), style = MaterialTheme.typography.titleLarge)
+                if (shot.time > 0) {
+                    val source = if ((shot.taken ?: 0) > 0) "Captured" else "Modified"
+                    Text("$source at ${date(shot.time, "HH:mm:ss")}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Dimensions" to dimensions, "File size" to size).forEach { (label, value) ->
+                Surface(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(18.dp),
+                    color = c.surfaceContainerHigh) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = c.primary)
+                        Text(value, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FileDetail("File name", shot.name, 0)
+            FileDetail("Folder · ${root.label(shot.path)}", shot.path, 1)
+            Surface(editTags, shape = groupCorners(2, 3), color = c.surfaceContainerHigh) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Tags", style = MaterialTheme.typography.labelMedium, color = c.primary)
+                        Text(labels.sorted().joinToString("  ·  ").ifEmpty { "Add tags" },
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Icon(Icons.Rounded.Edit, "Edit tags", tint = c.primary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileDetail(label: String, value: String, index: Int) {
+    val ctx = LocalContext.current
+    val c = MaterialTheme.colorScheme
+    Surface(shape = groupCorners(index, 3), color = c.surfaceContainerHigh) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = c.primary)
+                Text(value, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton({
+                ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+                if (android.os.Build.VERSION.SDK_INT < 33)
+                    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+            }) { Icon(Icons.Rounded.ContentCopy, if (index == 0) "Copy file name" else "Copy folder path", tint = c.primary) }
         }
     }
 }

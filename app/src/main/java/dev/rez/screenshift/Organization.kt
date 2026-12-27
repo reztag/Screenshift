@@ -15,6 +15,7 @@ data class Org(
     val columns: Int = 4,
     val hue: Int? = null,
     val black: Boolean = false,
+    val floatingTabs: Boolean = false,
     val tags: Map<String, Set<String>> = emptyMap(),
     val tagColors: Map<String, Int> = emptyMap(),
     val recent: List<String> = emptyList(),
@@ -96,7 +97,7 @@ fun Org.renamed(old: String, target: String, root: Root): Org {
 data class Archive(
     val root: Root, val columns: Int, val pins: List<String>, val folders: Set<String>,
     val tagColors: Map<String, Int>, val tagged: List<Tagged>, val version: Int = 1,
-    val hue: Int? = null, val black: Boolean = false
+    val hue: Int? = null, val black: Boolean = false, val floatingTabs: Boolean = false
 )
 @Serializable
 data class Tagged(val shot: Shot, val labels: Set<String>)
@@ -105,7 +106,7 @@ data class Restore(val merged: Org, val choices: List<Ambiguous>, val missing: I
 
 fun archive(root: Root, org: Org) = Archive(root, org.columns, org.pins, org.folders, org.tagColors,
     org.tags.mapNotNull { (key, labels) -> org.identities[key]?.let { Tagged(it, labels) } },
-    hue = org.hue, black = org.black)
+    hue = org.hue, black = org.black, floatingTabs = org.floatingTabs)
 
 fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Restore {
     require(file.version == 1 && file.columns in 3..6)
@@ -136,6 +137,7 @@ fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Rest
     }
     return Restore(org.copy(tags = result, tagColors = file.tagColors + org.tagColors,
         hue = file.hue?.coerceIn(0,359), black = file.black,
+        floatingTabs = file.floatingTabs,
         columns = file.columns, pins = (file.pins.map(::folder) + org.pins).distinct().take(5),
         folders = org.folders + file.folders.map(::folder)), uncertain, missing, matched)
 }

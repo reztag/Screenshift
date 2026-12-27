@@ -71,6 +71,11 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
                 preview?.value = null
             }
         }
+        item {
+            SettingToggle("Floating tabs", Icons.Rounded.Tab, s.org.floatingTabs, 2) { enabled ->
+                vm.change { it.copy(floatingTabs = enabled) }
+            }
+        }
         item { SettingsHeading("Gallery") }
         item {
             Surface(shape = groupCorners(0, 2), color = c.surfaceContainerHigh) {
@@ -128,7 +133,7 @@ private fun SettingsHeading(label: String, first: Boolean = false) {
 @Composable
 private fun SettingToggle(title: String, icon: ImageVector, enabled: Boolean, index: Int,
                           extra: @Composable () -> Unit = {}, toggle: (Boolean) -> Unit) {
-    Surface(shape = groupCorners(index, 2), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = groupCorners(index, 3), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             SettingsLine(icon, title, modifier = Modifier.toggleable(enabled, role = Role.Switch, onValueChange = toggle)) {
                 Switch(enabled, onCheckedChange = null, thumbContent = if (enabled) {{

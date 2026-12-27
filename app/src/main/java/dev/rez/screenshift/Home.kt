@@ -26,8 +26,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
@@ -37,12 +35,52 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
 
 private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor?)
+
+@Composable
+private fun FloatingTabs(tabs: List<String>, route: String, gliding: Boolean, open: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val active = tabs.indexOf(route).coerceAtLeast(0)
+    val motion = MaterialTheme.motionScheme
+    val position by animateFloatAsState(active.toFloat(), motion.fastSpatialSpec(), label = "Tab slide")
+    val stretch by animateFloatAsState(if (gliding) 1.05f else 1f, motion.fastSpatialSpec(), label = "Tab press")
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.primaryContainer).padding(6.dp)) {
+        val unit = maxWidth / 4
+        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((unit.toPx() * position).toInt(), 0) }
+            .width(unit * 2).fillMaxHeight().graphicsLayer { scaleX = stretch }
+            .background(c.primary, CircleShape))
+        Row(Modifier.fillMaxSize().selectableGroup()) {
+            tabs.forEachIndexed { index, name ->
+                val selected = index == active
+                val weight by animateFloatAsState(if (selected) 2f else 1f, motion.fastSpatialSpec(), label = "Tab width")
+                val ink by animateColorAsState(if (selected) c.onPrimary else c.onPrimaryContainer,
+                    motion.fastEffectsSpec(), label = "Tab ink")
+                Row(Modifier.weight(weight).fillMaxHeight().clip(CircleShape)
+                    .selectable(selected, role = Role.Tab, onClick = { if (!selected) open(name) })
+                    .semantics { contentDescription = name },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(when (index) {
+                        0 -> Icons.Rounded.PhotoLibrary
+                        1 -> Icons.Rounded.Shuffle
+                        else -> Icons.Rounded.Folder
+                    }, null, tint = ink)
+                    AnimatedVisibility(selected, enter = fadeIn() + expandHorizontally(),
+                        exit = fadeOut() + shrinkHorizontally()) {
+                        Text(name, Modifier.padding(start = 7.dp), color = ink, maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge, softWrap = false)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
@@ -68,8 +106,8 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     val backdrop = rememberGraphicsLayer()
     var origin by remember { mutableStateOf(Offset.Zero) }
     var barOrigin by remember { mutableStateOf(Offset.Zero) }
-    var barSize by remember { mutableStateOf(IntSize.Zero) }
-    val glass = android.os.Build.VERSION.SDK_INT >= 31 && !androidx.compose.ui.platform.LocalInspectionMode.current
+    val floating = s.org.floatingTabs
+    val glass = !floating && android.os.Build.VERSION.SDK_INT >= 31 && !androidx.compose.ui.platform.LocalInspectionMode.current
     Box(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
         NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.positionInRoot() }
@@ -103,16 +141,23 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             exit = slideOutVertically(tween(150)) { it } + fadeOut()) {
             val c = MaterialTheme.colorScheme
             val shape = CircleShape
-            Box(Modifier.widthIn(max = 410.dp).fillMaxWidth().height(68.dp)
+            Box(Modifier.widthIn(max = if (floating) 328.dp else 410.dp)
+                .fillMaxWidth(if (floating) .92f else 1f).height(68.dp)
                 .graphicsLayer { shadowElevation = 9.dp.toPx(); this.shape = shape }
                 .clip(shape)
-                .onSizeChanged { barSize = it }
                 .onGloballyPositioned { barOrigin = it.positionInRoot() }
-                .pointerInput(nav, rtl) {
+                .pointerInput(nav, rtl, floating) {
                     var last = ""
                     fun glide(x: Float) {
-                        val index = (x * tabs.size / size.width).toInt().coerceIn(tabs.indices)
-                        val target = tabs[if (rtl) tabs.lastIndex - index else index]
+                        val fraction = if (rtl) 1f - x / size.width else x / size.width
+                        // The expanded tab occupies two slots. Re-evaluate after each switch
+                        // so the thumb stays inside the tab it just entered.
+                        val index = if (floating) {
+                            val active = tabs.indexOf(last).coerceAtLeast(0)
+                            val slot = (fraction * 4).toInt().coerceIn(0, 3)
+                            if (slot > active) slot - 1 else slot
+                        } else (fraction * tabs.size).toInt().coerceIn(tabs.indices)
+                        val target = tabs[index]
                         if (target != last) {
                             last = target
                             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -135,10 +180,15 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                         }
                     } finally { gliding = false }
                 }) {
+                if (floating) {
+                    FloatingTabs(tabs, route, gliding, ::open)
+                    return@Box
+                }
                 if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
-                    val density = LocalDensity.current.density
-                    val effect = remember(barSize, density, c.surfaceContainerHigh, c.surface) {
-                        glassEffect(barSize, density, c.surfaceContainerHigh, c.surface)
+                    val density = LocalDensity.current
+                    val effect = remember(density) {
+                        val radius = with(density) { 18.dp.toPx() }
+                        BlurEffect(radius, radius, TileMode.Clamp)
                     }
                     Box(Modifier.matchParentSize().graphicsLayer {
                         renderEffect = effect
@@ -146,10 +196,10 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                         val delta = origin - barOrigin
                         translate(delta.x, delta.y) { drawLayer(backdrop) }
                     })
-                } else {
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                        c.surfaceContainerHigh.copy(.94f), c.surface.copy(.96f)))))
                 }
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                    c.surfaceContainerHigh.copy(if (glass) .68f else .94f),
+                    c.surface.copy(if (glass) .84f else .96f)))))
                 BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
                     val width = maxWidth / tabs.size
                     val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
