@@ -1,0 +1,65 @@
+package dev.rez.screenshift
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class OrganizationTest {
+    val root = Root("external_primary", "Pictures/Screenshots/")
+    val a = Shot(root.volume, 1, root.path, "Old.png", 3000, 2, 3, 1, 234, 30, 60)
+    val trip = root.path + "Travel/"
+    val labels = setOf("ticket", "read later")
+    val org = Org(columns = 6, tags = mapOf(a.key to labels), pins = listOf(trip), folders = setOf(trip),
+        moves = mapOf(a.key to trip)).withIdentities(mapOf(a.key to a))
+
+    @Test fun backupHandlesReindexAndDoesNotImportPendingActions() {
+        val b = a.copy(id = 99)
+        val file = Json.decodeFromString<Archive>(Json.encodeToString(archive(root,org)))
+        val result = restoreArchive(file, root, Org(), listOf(b))
+        assertEquals(labels, result.merged.tags[b.key])
+        assertEquals(6, result.merged.columns)
+        assertTrue(result.merged.moves.isEmpty())
+        assertEquals(1, result.matched)
+    }
+
+    @Test fun ambiguousNamesNeedConsent() {
+        val file = archive(root,org)
+        val result = restoreArchive(file, root, Org(), listOf(a.copy(id=5,path=trip),a.copy(id=4,path=trip)))
+        assertEquals(2, result.choices.single().candidates.size)
+        assertTrue(result.merged.tags.isEmpty())
+        assertEquals(1, restoreArchive(file,root,Org(),emptyList()).missing)
+    }
+
+    @Test fun malformedBackupCannotEscapeFolder() {
+        assertThrows(IllegalArgumentException::class.java) {
+            restoreArchive(archive(root,org).copy(pins=listOf(root.path + "../")),root,Org(),emptyList())
+        }
+    }
+
+    @Test fun renameAndReturnPreserveTags() {
+        val new = root.path + "Train/"
+        val renamed = org.renamed(trip,new,root)
+        assertEquals(new, renamed.pins.single())
+        assertEquals(new, renamed.moves[a.key])
+        val back = renamed.renamed(new,root.path,root)
+        assertTrue(back.pins.isEmpty())
+        assertTrue(back.folders.isEmpty())
+        assertEquals(org.tags, back.tags)
+    }
+
+    @Test fun passResumesWithoutRepeatsAndAddsNewShots() {
+        val items = List(6000) { a.copy(id=it.toLong(), taken=it*1000L) }
+        val pass = ReviewState.start(ReviewMode.Shuffle, items).copy(cursor=32)
+        val saved = Json.decodeFromString<Org>(Json.encodeToString(org.copy(review=pass)))
+        val more = saved.review.include(items + a.copy(id=6000))
+        assertEquals(6001, more.queue.toSet().size)
+        assertEquals(6001, more.queue.size)
+        assertEquals(pass.queue.take(32), more.queue.take(more.cursor))
+        assertEquals(items.last().key, ReviewState.start(ReviewMode.Newest, items).queue.first())
+    }
+
+    @Test fun pendingItemDoesNotSilentlyAdoptAReplacement() {
+        val replacement = a.copy(name="Different.png")
+        assertEquals(a, org.withIdentities(mapOf(a.key to replacement)).identities[a.key])
+    }
+}

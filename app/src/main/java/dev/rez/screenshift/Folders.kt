@@ -109,9 +109,9 @@ fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
     val root = requireNotNull(s.root)
     var input by rememberSaveable { mutableStateOf("") }
     var checksum by rememberSaveable { mutableStateOf(false) }
-    val folders = remember(s.items, root) {
-        s.items.map { it.path.removePrefix(root.path).substringBefore('/') }
-            .filter { it.isNotBlank() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    val folders = remember(s.items, root, s.org.pins, s.org.folders) {
+        (s.org.pins + collectionPaths(root, s.items, s.org)).filter(root::allows)
+            .distinct().map(root::label)
     }
     val name = input.trim()
     val existing = folders.find { it.equals(name, true) }
@@ -152,7 +152,7 @@ fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
                 FolderRow("Unsorted", root.path, highlight = true) { vm.prepare(root.path, checksum) }
             }
             itemsIndexed(matches) { index, folder ->
-                FolderRow(folder, root.path + folder + "/", index = index, count = matches.size) { vm.prepare(root.path + folder + "/", checksum) }
+                FolderRow(folder, if (root.path + folder + "/" in s.org.pins) "Pinned" else root.path + folder + "/", index = index, count = matches.size) { vm.prepare(root.path + folder + "/", checksum) }
             }
         }
     }
@@ -168,7 +168,10 @@ fun ConfirmMove(plan: Plan, back: () -> Unit, proceed: () -> Unit) {
     }, title = { Text(if (plan.ready.isEmpty()) "Nothing to move" else "Move ${plan.ready.size}?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(plan.target, fontWeight = FontWeight.Bold)
+                if (plan.destinations.isEmpty()) Text(plan.target, fontWeight = FontWeight.Bold)
+                else plan.ready.groupingBy { plan.destinations.getValue(it.key) }.eachCount().forEach { (path, count) ->
+                    Text("$count  ·  $path", fontWeight = FontWeight.Bold)
+                }
                 if (plan.ready.size == 1) Text(plan.ready.first().name)
                 if (plan.alreadyHere > 0) Text("${plan.alreadyHere} already here.")
                 if (plan.conflicts.isNotEmpty()) {
@@ -176,7 +179,7 @@ fun ConfirmMove(plan: Plan, back: () -> Unit, proceed: () -> Unit) {
                     Text(plan.conflicts.take(4).joinToString("\n") { it.name })
                     Text("Choose a different folder or skip these files. Nothing will be overwritten.")
                 }
-                if (plan.ready.isNotEmpty()) Text("This changes the real folder on your phone. For the first test, use an old screenshot you can spare.")
+                if (plan.ready.isNotEmpty()) Text("This moves the originals on your phone. Android will ask for permission.")
             }
         },
         dismissButton = { TextButton(back) { Text("Go back") } },
