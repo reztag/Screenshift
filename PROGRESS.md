@@ -1,34 +1,22 @@
-# Screenshift
+# Screenshift progress
 
-## Phase 1 • device test build
+## 0.2.0 • Personal build
 
-### 0.1.1 • Material 3 Expressive
+The user confirmed that moves in 0.1.1 succeeded and older screenshots did not resurface as new in the tested Meta apps or Discord. That prototype is preserved at the local Git tag `v0.1.1-device-tested`.
 
-- Dark-only launch and app theme, including system bar contrast. Wallpaper-derived dark colors on supported phones and a violet/citron fallback.
-- Shared expressive motion, shape-changing buttons, illustrated onboarding, grouped folder controls, animated thumbnail selection and a bottom selection toolbar. Its count, close button and Move action share a centered row.
-- Month jumps, destinations and diagnostics use bottom sheets. No changes to media operations. Nine JVM tests passed, Android lint reported no issues.
-- Static Compose previews use synthetic thumbnails and the fallback palette. They are independent of the APK and do not exercise phone interactions.
-- Installed 0.1.1 via USB on the physical iQOO I2302 (Android 16). Verified the dark welcome screen. No media permission granted or files moved during installation. Verify selection and timestamp behavior with the owner.
+- Gallery now includes live timeline scrubbing, pinch and menu density controls (3–6 columns), unified search, multi-select, zoomable paging and sharing.
+- Library supports named folders, pin reordering and replacement, tag editing, backups, dark accent customization and an AMOLED option.
+- Organize supports persistent review passes, gestures, queued filing, undo, nearby comparison, pending deletion and Android trash. Only the most recent move report is retained. Diagnostics remain available on request.
+- Each confirmed root has a compressed Room record written on a serial IO queue. The selected root and latest diagnostics use DataStore. The media list comes from MediaStore. Marked or queued files are rechecked against their snapshots. Same-volume moves update only RELATIVE_PATH.
+- A synthetic JVM test covered 6,000 shots, 100 collections, 150 tags and 18,000 associations. The compressed organization payload was 148,096 bytes. This excludes SQLite pages, WAL, images, cache and the APK. The separate timeline test indexes 12,000 entries.
+- Static Compose renders used synthetic images. No emulator. On-device review of this version, performance profiling and system permission behavior are pending. The current implementation refreshes scoped metadata on resume and coalesced events. It does not maintain an incremental full-library index.
 
-- Android Studio project with Gradle 9.3.1, AGP 9.1.1, Kotlin 2.3.20 and compile/target SDK 37. Minimum Android 11. App ID `dev.rez.screenshift`.
-- Single-activity Compose app with Material 3 Expressive, wallpaper colors on Android 12+, Coil 3 with memory-only caching, DataStore, StateFlow and a MediaStore repository.
-- Pick a volume-specific folder beneath Pictures or DCIM. Browse all, loose images or an exact subfolder, including nested paths. The four-column gallery has month jumps, date scrubbing, preview and multi-selection.
-- A collection becomes a real folder on its first move. Empty folders are invisible to the image query. Enter their names again to reuse them. Moving to Unsorted targets the chosen root.
-- Full photo access enables name checks and moves. Limited access allows browsing. In-app confirmation precedes Android's grouped write request. The app rechecks each source and updates only RELATIVE_PATH on its original URI. No copy, deletion, image editing, networking or all-files access.
-- Review the last batch with the history button. Only the most recent completed report is stored privately. Before/after values come from the original media row. SHA-256 is optional for one image. A report is a snapshot, not a fresh scan after reboot.
+## Physical verification still needed
 
-## Build and check
+1. Update the existing app in place. Check that the chosen root and existing report survive. Review grid behavior during pinch and active scrubbing, including a filtered gallery.
+2. Create a collection, tag a disposable image and back up metadata. Reopen, restore, and check the associations. Close and resume a shuffle pass.
+3. Queue disposable moves. Test denial, retry, a duplicate name and a return to Unsorted. Verify the report and third-party picker order again.
+4. Mark one disposable item, undo and check that it stayed put. Only with the owner's consent, test Android trash and recovery.
+5. Measure startup, frame times, actual storage and bulk operation latency on the iQOO. Check partial access, revoked permission and external moves. No bulk tests on real photos without permission.
 
-Open this directory in Android Studio. From PowerShell with a compatible JDK and Android SDK configured run `.\gradlew.bat assembleDebug testDebugUnitTest lintDebug`. The development APK is in `app/build/outputs/apk/debug/app-debug.apk`. For a USB-connected phone authorized for debugging, use `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-
-## Physical test on iQOO Z9
-
-1. Allow all photos and confirm the suggested screenshot folder. Only test with an old disposable screenshot. Tap the month label to reach its date.
-2. Tap the image, select Move, enable Compare SHA-256 and type a test collection name. Review the destination before approving. Check capture, added and modified dates, ID, filename, bytes, dimensions and hash. Generation and folder may change.
-3. Check the same image in the global timelines in OriginOS Gallery, Google Photos, the Android picker, WhatsApp, Instagram and Discord. A new album being listed first is separate from an old image surfacing as recent.
-4. If results are acceptable, test another disposable image into the same collection, a move between collections, and a return to Unsorted. Test long-press multi-select with disposable images only. Check denial and filename conflicts.
-5. Reboot manually and check the timelines again. Record any unexpected ordering and relevant report values before another move replaces the report.
-
-## Pending
-
-No emulator testing. Device behavior, permission prompts, folder moves and picker ordering need real-phone verification. If ordering changes, discuss the results before extending the storage model. Room, tags, review sessions, trash, backup, full navigation and release profiling are later milestones in [SPEC.md](SPEC.md).
+Build instructions and usage are in [README.md](README.md). The original roadmap is in [SPEC.md](SPEC.md).
