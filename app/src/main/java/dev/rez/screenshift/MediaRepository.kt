@@ -11,6 +11,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns as C
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -36,9 +38,19 @@ fun Context.access(): Access = when {
     else -> Access.Denied
 }
 
-private val Context.store by preferencesDataStore("screenshift")
+private val Context.store by preferencesDataStore("screenshift", produceMigrations = {
+    listOf(object : DataMigration<Preferences> {
+        private val obsoleteKey = stringPreferencesKey("lastMove")
+
+        override suspend fun shouldMigrate(currentData: Preferences) = obsoleteKey in currentData
+
+        override suspend fun migrate(currentData: Preferences): Preferences =
+            currentData.toMutablePreferences().apply { remove(obsoleteKey) }
+
+        override suspend fun cleanUp() = Unit
+    })
+})
 private val rootKey = stringPreferencesKey("root")
-private val reportKey = stringPreferencesKey("lastMove")
 private fun images(volume: String) = MediaStore.Images.Media.getContentUri(volume)
 val Shot.uri: Uri get() = ContentUris.withAppendedId(images(volume), id)
 
@@ -51,10 +63,6 @@ class MediaRepository(private val context: Context) {
     suspend fun choose(root: Root) {
         context.store.edit { it[rootKey] = Json.encodeToString(root) }
     }
-    suspend fun save(report: Report) {
-        context.store.edit { it[reportKey] = Json.encodeToString(report) }
-    }
-    suspend fun lastReport(): Report? = context.store.data.first()[reportKey]?.let { Json.decodeFromString<Report>(it) }
 
     val changes = callbackFlow {
         val observer = object : ContentObserver(null) {
@@ -158,39 +166,40 @@ class MediaRepository(private val context: Context) {
     }
 
     // Revalidate the original snapshot after Android's write prompt. Never retry with a copy.
-    fun move(plan: Plan, item: Shot): Comparison {
+    internal fun move(plan: Plan, item: Shot): MoveResult {
         require(plan.root.contains(item) && plan.root.allows(plan.target) && item.path != plan.target)
-        var hash: String? = null
         var attempted = false
         var after: Shot? = null
         try {
             check(context.access() == Access.Full) { "Photo access changed." }
             check(item.matchesSource(read(item))) { "The original changed. Select it again." }
-            if (plan.checksum) hash = sha256(item)
+            val beforeHash = if (plan.checksum) sha256(item) else null
             check(!occupied(item, plan.target)) { "This name is already in the destination." }
             val values = ContentValues().apply { put(C.RELATIVE_PATH, plan.target) }
             attempted = true
             val updated = resolver.update(item.uri, values, null, null)
             after = read(item)
-            val issue = when {
-                updated != 1 -> "Android reported $updated updated rows."
-                after == null -> "Could not verify the original ID. Check Gallery."
-                after.name != item.name -> "Android changed the filename. Check Gallery."
-                after.path != plan.target -> "Android returned a different folder."
-                else -> null
+            val result = verifyMove(item, plan.target, after)
+            val checksumMatches = if (beforeHash != null && result.moved != null) {
+                beforeHash == sha256(result.moved)
+            } else null
+            val warning = when {
+                checksumMatches == false -> "SHA-256 differs. Check the moved screenshot."
+                updated != 1 -> "Android reported $updated updated rows. Check Gallery."
+                else -> result.warning
             }
-            return Comparison(item, after, plan.target, hash,
-                if (after != null && plan.checksum) sha256(after) else null, issue)
+            return result.copy(warning = warning, checksumMatches = checksumMatches)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (attempted && after == null) after = runCatching { read(item) }.getOrNull()
-            val message = when (e) {
+            val moved = if (attempted) verifyMove(item, plan.target, after).moved else null
+            val warning = when (e) {
                 is SecurityException -> "Android denied access."
-                is IllegalStateException -> e.message
-                else -> "Could not complete verification (${e.javaClass.simpleName})."
+                is IllegalStateException -> e.message ?: "Could not complete the move. Check Gallery."
+                else -> "Could not complete verification. Check Gallery."
             }
-            return Comparison(item, after, plan.target, hash, issue = message)
+            return MoveResult(moved, warning)
         }
     }
 }

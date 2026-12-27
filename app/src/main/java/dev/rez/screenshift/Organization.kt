@@ -23,7 +23,8 @@ data class Org(
     val trash: Set<String> = emptySet(),
     val moves: Map<String, String> = emptyMap(),
     val review: ReviewState = ReviewState(),
-    val identities: Map<String, Shot> = emptyMap()
+    val identities: Map<String, Shot> = emptyMap(),
+    val collectionActivity: Map<String, Long> = emptyMap()
 )
 
 @Entity

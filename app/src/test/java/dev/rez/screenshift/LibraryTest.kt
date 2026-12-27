@@ -1,6 +1,5 @@
 package dev.rez.screenshift
 
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -55,7 +54,7 @@ class LibraryTest {
         val plan = planMove(root, root.path, listOf(source), emptySet(), true)
         assertEquals(listOf(source), plan.ready)
         assertTrue(plan.checksum)
-        assertTrue(Comparison(source, shot, root.path).moved)
+        assertEquals(shot, verifyMove(source, root.path, shot).moved)
     }
 
     @Test fun revalidationDetectsExternalChanges() {
@@ -74,17 +73,15 @@ class LibraryTest {
         assertEquals(listOf(0, 3), monthIndex(items).values.toList())
     }
 
-    @Test fun reportSeparatesDateChangesFromGenerationChanges() {
-        val same = Comparison(shot, shot.copy(path = travel, generation = 45), travel, "abc", "abc")
-        assertTrue(same.moved)
-        assertFalse(same.datesChanged)
-        assertFalse(same.contentWarning)
-        assertTrue(same.copy(after = shot.copy(added = 4)).datesChanged)
-        assertTrue(same.copy(afterHash = "xyz").contentWarning)
-        assertFalse(same.copy(after = null).moved)
-        assertFalse(same.copy(after = shot.copy(path = travel, name = "Image (1).png")).moved)
-        val report = Report(123, listOf(same, same.copy(after = null, issue = "unverified")), 2)
-        assertEquals(report, Json.decodeFromString<Report>(Json.encodeToString(report)))
+    @Test fun moveVerificationChecksIdentityAndWarnsForChangedMetadata() {
+        val moved = shot.copy(path = travel, generation = 45)
+        assertEquals(MoveResult(moved), verifyMove(shot, travel, moved))
+        assertTrue(verifyMove(shot, travel, moved.copy(added = 4)).warning.orEmpty().contains("timestamps"))
+        assertTrue(verifyMove(shot, travel, moved.copy(bytes = 99)).warning.orEmpty().contains("size"))
+        assertNull(verifyMove(shot, travel, null).moved)
+        assertNull(verifyMove(shot, travel, moved.copy(id = 8)).moved)
+        assertNull(verifyMove(shot, travel, moved.copy(name = "Image (1).png")).moved)
+        assertNull(verifyMove(shot, travel, shot).moved)
     }
 
     @Test fun monthLookupWorksForLargeLibraries() {

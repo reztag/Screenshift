@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,7 +44,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -201,28 +199,28 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(if (selected) "${selectedItems.size} selected" else "Screenshift",
-                    Modifier.weight(1f), style = MaterialTheme.typography.displaySmall, maxLines = 1,
+                    Modifier.weight(1f), style = if (selected) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
-                FilledIconButton({ searchOpen = !searchOpen; if (!searchOpen) clearSearch() },
-                    shape = RoundedCornerShape(if (searchOpen) 14.dp else 25.dp)) {
-                    Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                        if (searchOpen) "Close search" else "Search screenshots")
-                }
-                Box {
-                    IconButton({ menu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "Gallery options")
+                if (selected) {
+                    FilledTonalButton(vm::clear) { Text("Clear") }
+                } else {
+                    FilledIconButton({ searchOpen = !searchOpen; if (!searchOpen) clearSearch() },
+                        shape = RoundedCornerShape(if (searchOpen) 14.dp else 25.dp)) {
+                        Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            if (searchOpen) "Close search" else "Search screenshots")
                     }
-                    DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp)) {
-                        if (s.report != null) DropdownMenuItem({ Text("Last move report") }, {
-                            menu = false
-                            vm.showReport(true)
-                        }, leadingIcon = { Icon(painterResource(R.drawable.history), null) })
-                        DropdownMenuItem({ Text("Change screenshot folder") }, { menu = false; vm.refresh(true) },
-                            leadingIcon = { Icon(painterResource(R.drawable.folder), null) })
-                        DropdownMenuItem({ Text("Refresh gallery") }, { menu = false; vm.refresh() },
-                            leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
-                        DropdownMenuItem({ Text("Photo permissions") }, { menu = false; settings() },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, null) })
+                    Box {
+                        IconButton({ menu = true }) {
+                            Icon(Icons.Rounded.MoreVert, "Gallery options")
+                        }
+                        DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp)) {
+                            DropdownMenuItem({ Text("Change screenshot folder") }, { menu = false; vm.refresh(true) },
+                                leadingIcon = { Icon(painterResource(R.drawable.folder), null) })
+                            DropdownMenuItem({ Text("Refresh gallery") }, { menu = false; vm.refresh() },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
+                            DropdownMenuItem({ Text("Photo permissions") }, { menu = false; settings() },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null) })
+                        }
                     }
                 }
             }
@@ -366,13 +364,14 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                                 if (changed) vm.columns(value)
                             }
                         }, state = grid,
-                        contentPadding = PaddingValues(bottom = if (selected) 92.dp else 8.dp),
+                        contentPadding = PaddingValues(bottom = if (selected) 78.dp else 98.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         itemsIndexed(visible, key = { _, item -> item.key }) { index, item ->
                             Thumbnail(item, item.key in s.selected, item.key in s.org.trash, dragging,
-                                Modifier.animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
+                                Modifier.graphicsLayer { alpha = if (anchor.hiddenKey == item.key) 0f else 1f }
+                                    .animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
                                 open = {
                                     if (selected) vm.select(item) else {
                                         focus.clearFocus()
@@ -397,12 +396,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
         ) {
             SelectionTools(
-                clear = vm::clear,
                 move = if (allowMove) ({ vm.destinations(true) }) else null,
                 tag = { vm.editTags(selectedItems) },
                 mark = { vm.mark(selectedItems, !allMarked) },
-                marked = allMarked,
-                review = { vm.reviewSelected(selectedItems) }
+                marked = allMarked
             )
         }
     }
@@ -593,31 +590,40 @@ private fun GridGlyph() {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SelectionTools(clear: () -> Unit, move: (() -> Unit)?, tag: () -> Unit, mark: () -> Unit,
-                           marked: Boolean, review: () -> Unit) {
-    HorizontalFloatingToolbar(expanded = true, contentPadding = PaddingValues(5.dp),
-        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(clear) { Icon(Icons.Rounded.Close, "Clear selection") }
-            if (move != null) IconButton(move) {
-                Icon(painterResource(R.drawable.folder), "Move selected")
+private fun SelectionTools(move: (() -> Unit)?, tag: () -> Unit, mark: () -> Unit, marked: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, colors.onSurface.copy(alpha = .14f))) {
+        Row(Modifier.padding(horizontal = 5.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (move != null) {
+                SelectionAction("Move", move, colors.primary) {
+                    Icon(painterResource(R.drawable.folder), null, Modifier.size(17.dp))
+                }
+                VerticalDivider(Modifier.height(16.dp))
             }
-            IconButton(tag) { Icon(Icons.Rounded.Edit, "Edit tags for selected") }
-            IconButton(mark) {
-                Icon(if (marked) Icons.Rounded.Check else Icons.Rounded.Delete,
-                    if (marked) "Unmark selected for deletion" else "Mark selected for deletion")
+            SelectionAction("Tags", tag, colors.onSurface) {
+                Icon(Icons.Rounded.Sell, null, Modifier.size(16.dp))
             }
-            if (LocalDensity.current.fontScale > 1.1f ||
-                androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 350.dp.roundToPx() }) {
-                FilledIconButton(review) { Icon(Icons.Rounded.PlayArrow, "Review selected") }
-            } else ActionButton(review) {
-                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Review")
+            VerticalDivider(Modifier.height(16.dp))
+            SelectionAction(if (marked) "Unmark" else "Mark for trash", mark,
+                if (marked) colors.onSurface else colors.error) {
+                Icon(if (marked) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun SelectionAction(label: String, action: () -> Unit,
+                            color: androidx.compose.ui.graphics.Color, icon: @Composable () -> Unit) {
+    TextButton(action, modifier = Modifier.heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = color)) {
+        icon()
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

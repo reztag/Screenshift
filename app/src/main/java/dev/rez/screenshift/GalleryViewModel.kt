@@ -21,17 +21,15 @@ data class GalleryState(
     val plan: Plan? = null,
     val awaiting: Boolean = false,
     val activity: String? = null,
-    val report: Report? = null,
-    val showingReport: Boolean = false,
     val org: Org = Org(),
     val navigate: String? = null,
     val filter: String? = null,
     val editing: List<Shot> = emptyList(),
-    val nearby: Shot? = null,
     val trashBatch: List<Shot> = emptyList(),
     val restoring: Restore? = null,
     val progress: Pair<Int, Int>? = null,
-    val message: String? = null
+    val message: String? = null,
+    val notice: String? = null
 ) {
     val busy get() = activity != null || awaiting
 }
@@ -85,9 +83,6 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val root = current.root ?: repo.savedRoot()
                 val choosing = pick || root == null
-                val report = if (current.access == Access.Full) current.report ?: withContext(Dispatchers.IO) {
-                    runCatching { repo.lastReport() }.getOrNull()
-                } else null
                 val choices = if (choosing) withContext(Dispatchers.IO) { repo.discover() } else emptyList()
                 val items = if (!choosing) withContext(Dispatchers.IO) { repo.list(root) } else current.items
                 val metadata = if (!choosing && root != loaded) store.load(root) else null
@@ -98,7 +93,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 data.update {
                     val selected = it.selected.intersect(keys)
                     it.copy(org = metadata ?: it.org, root = root, picking = choosing, choices = choices, items = items,
-                        selected = selected, loading = false, report = report,
+                        selected = selected, loading = false,
                         destinationOpen = it.destinationOpen && selected.isNotEmpty())
                 }
             } catch (e: CancellationException) {
@@ -149,7 +144,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clear() = data.update { it.copy(selected = emptySet()) }
     fun dismissMessage() = data.update { it.copy(message = null) }
-    fun showReport(open: Boolean) = data.update { it.copy(showingReport = open) }
+    fun dismissNotice() = data.update { it.copy(notice = null) }
     fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open && it.selected.isNotEmpty(), plan = null) }
 
     fun prepare(target: String, checksum: Boolean) {
@@ -185,29 +180,44 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         work("Moving…") {
-            val checks = mutableListOf<Comparison>()
-            withContext(Dispatchers.IO) {
-                for ((index, shot) in plan.ready.withIndex()) {
+            val checks = withContext(Dispatchers.IO) {
+                plan.ready.mapIndexed { index, shot ->
                     ensureActive()
                     data.update { it.copy(progress = index to plan.ready.size) }
-                    checks += repo.move(plan.copy(target = plan.destinations[shot.key] ?: plan.target), shot)
+                    val result = repo.move(plan.copy(target = plan.destinations[shot.key] ?: plan.target), shot)
                     data.update { it.copy(progress = (index + 1) to plan.ready.size) }
+                    shot.key to result
                 }
             }
-            val report = Report(System.currentTimeMillis(), checks, plan.conflicts.size + plan.alreadyHere)
-            val saved = withContext(Dispatchers.IO) { runCatching { repo.save(report) }.isSuccess }
+            val moved = checks.mapNotNull { (key, result) -> result.moved?.let { key to it } }.toMap()
             if (current.access == Access.Full) {
-                val moved = checks.filter { it.moved }.associate { it.before.key to it.after!! }
                 index = index + moved
+                val movedAt = System.currentTimeMillis()
                 change { org ->
                     val updated = org.copy(moves = org.moves - moved.keys,
                         identities = org.identities + moved.filterKeys { it in org.identities },
-                        folders = org.folders + moved.values.map { it.path }.filter { it != plan.root.path })
+                        folders = org.folders + moved.values.map { it.path }.filter { it != plan.root.path },
+                        collectionActivity = org.collectionActivity + moved.values.associate { it.path to movedAt })
                     if (plan.renameFrom != null && plan.conflicts.isEmpty() && moved.size == plan.ready.size)
                         updated.renamed(plan.renameFrom, plan.target, plan.root) else updated
                 }
-                data.update { it.copy(selected = emptySet(), showingReport = true, report = report,
-                    message = if (saved) null else "This report could not be saved for later.") }
+            }
+            val notice = when {
+                moved.isEmpty() -> null
+                checks.any { it.second.checksumMatches == true } -> "1 screenshot moved. File verified."
+                moved.size == 1 -> "Moved 1 screenshot."
+                else -> "Moved ${moved.size} screenshots."
+            }
+            val issue = checks.firstOrNull { it.second.moved == null }?.second?.warning
+                ?: checks.firstNotNullOfOrNull { it.second.warning }
+            val unverified = checks.size - moved.size
+            val warning = if (unverified > 1) "Couldn’t verify $unverified screenshots. ${issue.orEmpty()}".trimEnd()
+                else issue
+            data.update {
+                it.copy(selected = if (it.access == Access.Full) emptySet() else it.selected,
+                    notice = if (warning == null) notice else null,
+                    message = if (warning != null && moved.isNotEmpty())
+                        "Moved ${moved.size} of ${checks.size}. $warning" else warning ?: it.message)
             }
         }
     }
@@ -226,15 +236,9 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         if (items.isNotEmpty() && current.access != Access.Full) return notifyUser("Allow all photos to edit tags.")
         data.update { it.copy(editing = items) }
     }
-    fun compare(item: Shot?) = data.update { it.copy(nearby = item) }
     fun browse(filter: String) = data.update { it.copy(filter = filter, navigate = "Gallery") }
     fun consumeFilter() = data.update { it.copy(filter = null) }
     fun navigated() = data.update { it.copy(navigate = null) }
-
-    fun reviewSelected(items: List<Shot>) {
-        change { it.copy(review = ReviewState.selected(items)) }
-        data.update { it.copy(navigate = "Organize", selected = emptySet()) }
-    }
 
     fun mark(items: List<Shot>, marked: Boolean) {
         val keys = items.mapTo(hashSetOf()) { it.key }

@@ -5,7 +5,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 internal fun Shot.thumbnailKey() = "thumb:$key:$generation"
 
 class GridAnchor(private val grid: LazyGridState) {
+    var hiddenKey by mutableStateOf<String?>(null)
     var origin by mutableStateOf(Offset.Zero)
 
     fun bounds(key: String): Rect? {
@@ -39,45 +40,66 @@ class GridAnchor(private val grid: LazyGridState) {
 @Composable
 fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, () -> Unit) -> Unit) {
     val inspect = LocalInspectionMode.current
-    val progress = remember { Animatable(if (inspect) 1f else 0f) }
+    val progress = remember { mutableFloatStateOf(if (inspect) 1f else 0f) }
     val latestClose by rememberUpdatedState(close)
-    val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val scope = rememberCoroutineScope()
+    var motion by remember { mutableStateOf<Job?>(null) }
     var closing by remember { mutableStateOf(false) }
+    fun settle(target: Float) {
+        motion?.cancel()
+        motion = scope.launch {
+            val spec = if (target == 0f) tween<Float>(215, easing = LinearOutSlowInEasing)
+                else tween(255, easing = FastOutSlowInEasing)
+            animate(progress.floatValue, target, animationSpec = spec) { value, _ ->
+                progress.floatValue = value
+            }
+            if (target == 0f) latestClose()
+        }
+    }
     val dismiss: () -> Unit = {
         if (!closing) {
             closing = true
-            scope.launch {
-                progress.animateTo(0f, tween((250 * progress.value).toInt().coerceIn(105, 250)))
-                latestClose()
-            }
+            settle(0f)
         }
     }
-    LaunchedEffect(Unit) { progress.animateTo(1f, settle) }
+    LaunchedEffect(Unit) { settle(1f) }
     PredictiveBackHandler { events ->
         try {
-            events.collect { if (!closing) progress.snapTo(1f - it.progress * .84f) }
+            // Android already eases the touch progress. Keep that phase directly finger-driven.
+            var start: Float? = null
+            events.collect { event ->
+                if (!closing) {
+                    if (start == null) {
+                        motion?.cancel()
+                        start = progress.floatValue
+                    }
+                    progress.floatValue = requireNotNull(start) * (1f - .42f * event.progress)
+                }
+            }
             dismiss()
         } catch (cancelled: CancellationException) {
-            if (!closing) scope.launch { progress.animateTo(1f, settle) }
+            if (!closing) settle(1f)
             throw cancelled
         }
     }
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope {
         while (true) awaitPointerEvent()
     } }) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = progress.floatValue.coerceIn(0f, 1f) }
             .background(Color.Black))
-        content(progress.asState(), dismiss)
+        content(progress, dismiss)
     }
 }
 
 // Interpolate the crop window separately from the image. The thumbnail fills a square,
 // while the open image fits the viewport without stretching even very long screenshots.
 @Composable
-fun Modifier.photoBounds(anchor: GridAnchor, shot: Shot, progress: State<Float>): Modifier {
+fun Modifier.photoBounds(anchor: GridAnchor?, shot: Shot, progress: State<Float>): Modifier {
     var viewport by remember { mutableStateOf(Rect.Zero) }
-    fun target() = anchor.bounds(shot.key)?.translate(-viewport.topLeft)
+    val destination = remember(anchor, shot.key) {
+        derivedStateOf { anchor?.bounds(shot.key) }
+    }
+    fun target() = destination.value?.translate(-viewport.topLeft)
     return onGloballyPositioned {
         viewport = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
     }.drawWithContent {
@@ -100,8 +122,8 @@ fun Modifier.photoBounds(anchor: GridAnchor, shot: Shot, progress: State<Float>)
             translationX = (tile.center.x - size.width / 2) * remaining
             translationY = (tile.center.y - size.height / 2) * remaining
         } else {
-            scaleX = 1f
-            scaleY = 1f
+            scaleX = 1f - .08f * remaining
+            scaleY = scaleX
             translationX = 0f
             translationY = 0f
         }

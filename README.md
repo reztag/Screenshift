@@ -6,10 +6,10 @@ An offline, dark-only Android screenshot organizer. Requires Android 11 or later
 
 Tap a bottom tab or hold one until the haptic tick and glide across the bar to change sections.
 
-- **Gallery** opens the folder you confirm. Tap the folder pill to filter collections. Pinch the grid or tap the grid icon for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to start multi-select.
+- **Gallery** opens the folder you confirm. Tap the folder pill to filter collections. Pinch the grid or tap the grid icon for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to select screenshots, then choose **Move**, **Tags** or **Mark for trash**. Tap **Clear** to exit selection.
 - **Viewer** opens from the thumbnail. Swipe horizontally for adjacent images, pinch or double-tap to zoom, tap to hide controls and swipe down while unzoomed to close. Tap the date for details. The arrow leaving a square opens Android’s app chooser with temporary read access to this image. The paper plane shares it.
-- **Organize** offers a shuffled pass, newest first, oldest first and resume. Swipe right to skip, left to mark for trash, or up to file. Tap a pin to queue a move. Undo reverses the last review decision before applying it. Compare nearby starts with five minutes on either side.
-- **Library** manages physical collections, pins and colored tags. Swipe between Collections and Tags or tap the tabs. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice, backups and reports.
+- **Organize** offers Shuffle unsorted, newest first, oldest first and resume. Swipe right to skip, left to mark for trash, or up to file. Tap a pin to queue a move. Undo reverses the last review decision before applying it. **Random screenshot** opens a shuffled viewer across all collections, excluding items marked for trash. Browsing there leaves your review position alone.
+- **Library** manages physical collections, pins and colored tags. Swipe between Collections and Tags or tap the tabs. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice and backups.
 
 On Android phones with predictive back enabled, start an edge swipe to preview the previous screen. Slide back to the edge to cancel. In review, the action label and a haptic tick signal when you have dragged far enough. Return the image to the center before releasing to cancel.
 
@@ -21,11 +21,11 @@ In Gallery, selecting Move asks for confirmation immediately. Review decisions w
 
 **Pending trash** is reversible. Nothing is trashed until you confirm in the app and Android. After that, recovery depends on the system gallery and its retention period. Screenshift has no permanent-delete operation.
 
-The last move report is in **Gallery → ⋮ → Last move report** and **Library → Settings**. For one image you can also request a SHA-256 comparison before moving. Timestamps reflect the MediaStore values during the operation. A separate app can choose its own sort order.
+For a single screenshot, turn on **Compare SHA-256** to check that the file contents match before and after the move. Screenshift briefly confirms successful moves and shows a warning if verification fails. It does not save a detailed move report. Other apps can choose their own sort order.
 
 ## Backups
 
-Use **Library → Settings → Back up library metadata** before uninstalling. The JSON contains names, paths, file metadata, tags, pins, collections and preferences. Save it somewhere private. It contains no image bytes. Review history, pending moves, trash decisions and diagnostics stay on the original installation. Restore matches available screenshots in the chosen root, asks about uncertain matches, and merges labels without moving files.
+Use **Library → Settings → Back up library metadata** before uninstalling. The JSON contains names, paths, file metadata, tags, pins, collections and preferences. Save it somewhere private. It contains no image bytes. Review history, pending moves and trash decisions stay on the original installation. Restore matches available screenshots in the chosen root, asks about uncertain matches, and merges labels without moving files.
 
 ## Build locally
 

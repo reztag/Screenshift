@@ -67,14 +67,12 @@ fun LibraryScreen(s: GalleryState, vm: GalleryViewModel) {
     var rename by remember { mutableStateOf<CollectionCard?>(null) }
     var remove by remember { mutableStateOf<CollectionCard?>(null) }
     var replacePin by remember { mutableStateOf<String?>(null) }
-    val folders = remember(root, s.items, s.org.folders, s.report) {
+    val folders = remember(root, s.items, s.org.folders, s.org.collectionActivity) {
         val grouped = s.items.groupBy { it.path }
-        val lastMoves = s.report?.items.orEmpty().asSequence().filter { it.moved }
-            .mapNotNull { it.after?.path }.toSet()
         collectionPaths(root, s.items, s.org).map { path ->
             val shots = grouped[path].orEmpty()
             val cover = shots.minWithOrNull(latestFirst)
-            val activity = if (path in lastMoves) s.report?.created ?: 0L else 0L
+            val activity = s.org.collectionActivity[path] ?: 0L
             CollectionCard(path, shots.size, cover, maxOf(cover?.time ?: 0L, activity))
         }
     }
@@ -420,11 +418,6 @@ private fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> 
             }
             item {
                 FolderRow("Screenshot folder", s.root?.path.orEmpty().trimEnd('/')) { close(); vm.refresh(true) }
-            }
-            item {
-                FolderRow("Last move report", if (s.report == null) "No report available" else date(s.report.created)) {
-                    if (s.report != null) { close(); vm.showReport(true) }
-                }
             }
             item {
                 FolderRow("Back up library metadata", "Save tags, pins, collections and preferences") { close(); vm.backup() }

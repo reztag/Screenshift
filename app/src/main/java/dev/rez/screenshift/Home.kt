@@ -20,6 +20,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -28,7 +39,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
 
-private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor)
+private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor?)
 
 @Composable
 fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
@@ -51,8 +62,19 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     }
     var currentKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<ViewerSession?>(null) }
-    Column(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
-        NavHost(nav, startDestination = "Gallery", modifier = Modifier.weight(1f),
+    val backdrop = rememberGraphicsLayer()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var barOrigin by remember { mutableStateOf(Offset.Zero) }
+    val glass = android.os.Build.VERSION.SDK_INT >= 31 && !androidx.compose.ui.platform.LocalInspectionMode.current
+    Box(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
+        NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .drawWithContent {
+                if (glass) {
+                    backdrop.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdrop)
+                } else drawContent()
+            },
             enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 } },
             exitTransition = { fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .97f) },
             popEnterTransition = { fadeIn(tween(200)) + scaleIn(tween(220), initialScale = .97f) },
@@ -64,14 +86,25 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     viewer = ViewerSession(items, page, anchor)
                 }
             }
-            composable("Organize") { Organize(s, vm) }
-            composable("Library") { LibraryScreen(s, vm) }
+            composable("Organize") {
+                Organize(s, vm) { pool ->
+                    viewer = ViewerSession(pool.shuffled(), 0, null)
+                }
+            }
+            composable("Library") { Box(Modifier.padding(bottom = 90.dp)) { LibraryScreen(s, vm) } }
         }
         AnimatedVisibility(s.selected.isEmpty() && !(route == "Organize" && s.org.review.active),
-            enter = expandVertically(tween(200)) + fadeIn(),
-            exit = shrinkVertically(tween(160)) + fadeOut(tween(120))) {
-            NavigationBar(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(32.dp))
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp),
+            enter = slideInVertically(tween(210)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(150)) { it } + fadeOut()) {
+            val c = MaterialTheme.colorScheme
+            val shape = CircleShape
+            Box(Modifier.widthIn(max = 410.dp).fillMaxWidth().height(68.dp)
+                .graphicsLayer { shadowElevation = 9.dp.toPx(); this.shape = shape }
+                .clip(shape)
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.46f),
+                    Color.White.copy(.08f), c.primary.copy(.32f))), shape)
+                .onGloballyPositioned { barOrigin = it.positionInRoot() }
                 .pointerInput(nav, rtl) {
                     var last = ""
                     fun glide(x: Float) {
@@ -98,23 +131,51 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                             glide(change.position.x)
                         }
                     } finally { gliding = false }
-                }, windowInsets = WindowInsets(0), tonalElevation = 0.dp,
-                containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (name in tabs) {
-                    NavigationBarItem(route == name, { if (route != name) open(name) },
-                        icon = {
-                            val iconScale by animateFloatAsState(if (route != name) 1f else if (gliding) 1.22f else 1.08f,
-                                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Active tab")
-                            Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
-                                when (name) {
-                                    "Gallery" -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                        Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
+                }) {
+                if (glass) {
+                    Box(Modifier.matchParentSize().graphicsLayer {
+                        val radius = 18.dp.toPx()
+                        renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                    }.drawWithContent {
+                        val delta = origin - barOrigin
+                        translate(delta.x, delta.y) { drawLayer(backdrop) }
+                    })
+                }
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                    c.surfaceContainerHigh.copy(if (glass) .68f else .9f), c.surface.copy(.84f)))))
+                BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
+                    val width = maxWidth / tabs.size
+                    val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass tab")
+                    val stretch by animateFloatAsState(if (gliding) 1.1f else 1f,
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass stretch")
+                    Box(Modifier.offset(x = width * position).width(width).fillMaxHeight()
+                        .graphicsLayer { scaleX = stretch }.clip(shape)
+                        .background(Brush.verticalGradient(listOf(c.primary.copy(.42f), c.primary.copy(.19f))))
+                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.48f),
+                            Color.Transparent, c.primary.copy(.32f))), shape))
+                    Row(Modifier.fillMaxSize().selectableGroup()) {
+                        for (name in tabs) {
+                            val active = route == name
+                            val ink by animateColorAsState(if (active) Color.White else c.onSurfaceVariant,
+                                label = "Tab contrast")
+                            Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                                .selectable(active, role = Role.Tab, onClick = { if (!active) open(name) }),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center) {
+                                CompositionLocalProvider(LocalContentColor provides ink) {
+                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                        when (name) {
+                                            "Gallery" -> Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
+                                            "Organize" -> Icon(Icons.Rounded.Shuffle, null)
+                                            else -> Icon(painterResource(R.drawable.folder), null)
+                                        }
                                     }
-                                    "Organize" -> Icon(Icons.Rounded.Star, null)
-                                    else -> Icon(painterResource(R.drawable.folder), null)
+                                    Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                 }
                             }
-                        }, label = { Text(name) })
+                        }
+                    }
                 }
             }
         }
@@ -122,16 +183,16 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     viewer?.let { session ->
         ScreenshotViewer(session.items, session.page, session.anchor, s.root ?: return, s.org.tags, s.org.trash,
             close = { currentKey = null; viewer = null },
-            pageChanged = { currentKey = it },
+            pageChanged = { if (session.anchor != null) currentKey = it },
             move = if (s.access == Access.Full) ({ item ->
                 currentKey = null
                 viewer = null
+                if (session.anchor == null) open("Gallery")
                 vm.select(item)
                 vm.destinations(true)
             }) else null,
             editTags = { vm.editTags(listOf(it)) },
-            mark = { item, marked -> vm.mark(listOf(item), marked) },
-            compare = { vm.compare(it) })
+            mark = { item, marked -> vm.mark(listOf(item), marked) })
     }
 }
 

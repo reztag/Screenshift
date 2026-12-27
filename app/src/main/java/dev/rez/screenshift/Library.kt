@@ -79,18 +79,22 @@ fun planMove(root: Root, target: String, selected: List<Shot>, occupied: Collect
     return Plan(root, target, ready, conflicts, selected.size - moving.size, hash && selected.size == 1)
 }
 
-@Serializable
-data class Comparison(
-    val before: Shot, val after: Shot?, val target: String,
-    val beforeHash: String? = null, val afterHash: String? = null, val issue: String? = null
-) {
-    val moved get() = after != null && after.key == before.key && after.path == target && after.name == before.name
-    val datesChanged get() = after != null && (after.taken != before.taken ||
-        after.added != before.added || after.modified != before.modified)
-    val contentWarning get() = after != null && (after.bytes != before.bytes ||
-        after.width != before.width || after.height != before.height ||
-        (beforeHash != null && beforeHash != afterHash))
-}
+internal data class MoveResult(val moved: Shot?, val warning: String? = null, val checksumMatches: Boolean? = null)
 
-@Serializable
-data class Report(val created: Long, val items: List<Comparison>, val skipped: Int)
+internal fun verifyMove(before: Shot, target: String, after: Shot?): MoveResult {
+    if (after == null || after.key != before.key) {
+        return MoveResult(null, "Could not verify the original screenshot. Check Gallery.")
+    }
+    if (after.name != before.name) return MoveResult(null, "Android changed the filename. Check Gallery.")
+    if (after.path != target) return MoveResult(null, "Android returned a different folder. Check Gallery.")
+
+    val datesChanged = after.taken != before.taken || after.added != before.added || after.modified != before.modified
+    val detailsChanged = after.bytes != before.bytes || after.width != before.width || after.height != before.height
+    val warning = when {
+        datesChanged && detailsChanged -> "Image details and timestamps changed. Check Gallery."
+        detailsChanged -> "Image size or dimensions changed. Check Gallery."
+        datesChanged -> "Screenshot timestamps changed. Check Gallery."
+        else -> null
+    }
+    return MoveResult(after, warning)
+}

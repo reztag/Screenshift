@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
                 val settings = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                 }
-                Surface(Modifier.fillMaxSize().coveredByOverlay(s.nearby != null)) {
+                Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         when {
                             s.access == Access.Denied && !s.loading -> Welcome(requested, ask, settings)
@@ -102,10 +102,17 @@ class MainActivity : ComponentActivity() {
                             s.picking -> FolderPicker(s, model, ask, settings)
                             else -> LoadingIndicator(Modifier.align(Alignment.Center))
                         }
+                        if (s.message == null && !s.busy) s.notice?.let { notice ->
+                            LaunchedEffect(notice) {
+                                kotlinx.coroutines.delay(3000)
+                                model.dismissNotice()
+                            }
+                            Snackbar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp)
+                                .padding(bottom = 96.dp)) { Text(notice) }
+                        }
                         if (s.loading && s.root != null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
-                s.nearby?.let { Nearby(s, model, it) }
                 if (s.editing.isNotEmpty()) TagEditor(s, model, s.editing)
                 s.restoring?.let { RestorePanel(it, model) }
                 if (s.trashBatch.isNotEmpty() && !s.awaiting) {
@@ -119,7 +126,6 @@ class MainActivity : ComponentActivity() {
                 if (s.plan != null && !s.awaiting) ConfirmMove(s.plan!!, { model.destinations(true) }) {
                     model.authorize { write.launch(IntentSenderRequest.Builder(it).build()) }
                 }
-                if (s.showingReport && s.report != null) ReportDialog(s.report!!) { model.showReport(false) }
                 s.activity?.let { BusyPanel(it, s.progress) }
                 s.message?.let { message ->
                     AlertDialog(onDismissRequest = model::dismissMessage, text = { Text(message) },

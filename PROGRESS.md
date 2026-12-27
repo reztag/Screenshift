@@ -1,5 +1,11 @@
 # Screenshift progress
 
+## 0.4.0 • Review and selection
+
+- Compact selection actions with visible labels and a separate Clear button. Removed the review shortcut and Compare nearby.
+- Added a Shuffle unsorted deck and a separate random viewer across collections. Updated the gallery navigation overlay and the thumbnail transition during predictive back.
+- Retained optional single-file SHA-256 verification. Successful moves show a short confirmation. The old detailed report is removed on upgrade.
+
 ## 0.3.0 • Gallery and viewer redesign
 
 - Simplified the gallery to two header rows. Added a collection sheet, visual grid density chooser, swipeable Library pages and press-and-glide navigation.
@@ -28,9 +34,9 @@ The user confirmed that moves in 0.1.1 succeeded and older screenshots did not r
 
 ## Physical verification still needed
 
-1. Check that the chosen root and existing report survive. Review grid behavior during pinch and active scrubbing, including a filtered gallery.
+1. Check that the chosen root survives. Review grid behavior during pinch and active scrubbing, including a filtered gallery.
 2. Create a collection, tag a disposable image and back up metadata. Reopen, restore, and check the associations. Close and resume a shuffle pass.
-3. Queue disposable moves. Test denial, retry, a duplicate name and a return to Unsorted. Verify the report and third-party picker order again.
+3. Queue disposable moves. Test denial, retry, a duplicate name and a return to Unsorted. Check the brief confirmation and third-party picker order again.
 4. Mark one disposable item, undo and check that it stayed put. Only with the owner's consent, test Android trash and recovery.
 5. Measure startup, frame times, actual storage and bulk operation latency on the iQOO. Check partial access, revoked permission and external moves. No bulk tests on real photos without permission.
 

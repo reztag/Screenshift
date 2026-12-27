@@ -35,17 +35,19 @@ import kotlin.math.min
 
 @Composable
 fun ScreenshotViewer(
-    items: List<Shot>, initialPage: Int, anchor: GridAnchor, root: Root, tags: Map<String,Set<String>>, marked: Set<String>,
+    items: List<Shot>, initialPage: Int, anchor: GridAnchor?, root: Root, tags: Map<String,Set<String>>, marked: Set<String>,
     pageChanged: (String) -> Unit, close: () -> Unit, move: ((Shot) -> Unit)?, editTags: (Shot) -> Unit,
-    mark: (Shot,Boolean) -> Unit, compare: (Shot) -> Unit
+    mark: (Shot,Boolean) -> Unit
 ) {
     val pager = rememberPagerState(initialPage) { items.size }
     val shot = items.getOrNull(pager.currentPage) ?: return
     LaunchedEffect(pager.settledPage) {
         val key = items[pager.settledPage].key
         pageChanged(key)
-        anchor.follow(key, pager.settledPage)
+        anchor?.follow(key, pager.settledPage)
+        anchor?.hiddenKey = key
     }
+    DisposableEffect(anchor) { onDispose { anchor?.hiddenKey = null } }
     val ctx = LocalContext.current
     var controls by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(false) }
@@ -176,7 +178,6 @@ fun ScreenshotViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalIconButton({ editTags(shot) }) { Icon(Icons.Rounded.Sell, "Edit tags") }
-                    FilledTonalIconButton({ compare(shot) }) { Icon(Icons.Rounded.Compare, "Compare nearby") }
                     val pending = shot.key in marked
                     FilledTonalIconToggleButton(pending, { mark(shot, it) }) {
                         Icon(if (pending) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline,
