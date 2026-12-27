@@ -9,11 +9,13 @@ The user confirmed that moves in 0.1.1 succeeded and older screenshots did not r
 - Organize supports persistent review passes, gestures, queued filing, undo, nearby comparison, pending deletion and Android trash. Only the most recent move report is retained. Diagnostics remain available on request.
 - Each confirmed root has a compressed Room record written on a serial IO queue. The selected root and latest diagnostics use DataStore. The media list comes from MediaStore. Marked or queued files are rechecked against their snapshots. Same-volume moves update only RELATIVE_PATH.
 - A synthetic JVM test covered 6,000 shots, 100 collections, 150 tags and 18,000 associations. The compressed organization payload was 148,096 bytes. This excludes SQLite pages, WAL, images, cache and the APK. The separate timeline test indexes 12,000 entries.
-- Static Compose renders used synthetic images. No emulator. On-device review of this version, performance profiling and system permission behavior are pending. The current implementation refreshes scoped metadata on resume and coalesced events. It does not maintain an incremental full-library index.
+- Static Compose renders used synthetic images. No emulator. The current implementation refreshes scoped metadata on resume and coalesced events. It does not maintain an incremental full-library index.
+- Updated the physical iQOO I2302 from 0.1.1 to 0.2.0 in place. ADB reported a 1,390 ms cold start, and the running app exposed the Organize controls. Room opened. A short sample showed 4 janky frames in 206 and 185,760 KiB PSS. This includes startup and is not a sustained scrolling benchmark.
+- Both variants built. All 16 host tests passed. Lint had zero errors and 12 dependency update suggestions. The personal APK is 4,059,264 bytes, signed and aligned. No automated media changes were performed.
 
 ## Physical verification still needed
 
-1. Update the existing app in place. Check that the chosen root and existing report survive. Review grid behavior during pinch and active scrubbing, including a filtered gallery.
+1. Check that the chosen root and existing report survive. Review grid behavior during pinch and active scrubbing, including a filtered gallery.
 2. Create a collection, tag a disposable image and back up metadata. Reopen, restore, and check the associations. Close and resume a shuffle pass.
 3. Queue disposable moves. Test denial, retry, a duplicate name and a return to Unsorted. Verify the report and third-party picker order again.
 4. Mark one disposable item, undo and check that it stayed put. Only with the owner's consent, test Android trash and recovery.
