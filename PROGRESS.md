@@ -1,5 +1,11 @@
 # Screenshift progress
 
+## 0.5.1 • Navigation and Settings
+
+- Removed the white shader highlights and both bright strokes. Restored the darker blurred navigation surface and retained hold-and-glide switching.
+- Grouped Settings into Appearance, Gallery and Backup & restore. The footer reads the installed version from Android. The live accent and gallery density controls remain available.
+- [Settings preview](releases/settings-0.5.1.png) and [four navigation concepts](releases/navigation-options.png) use synthetic content. The concepts show potential alternatives to glass.
+
 ## 0.5.0 • Full-screen review and Library layouts
 
 - Grouped the review orders under Unsorted. Decisions use buttons, with zoom and pan reserved for inspecting the screenshot. The Gallery selection toolbar now has three connected actions.

@@ -27,8 +27,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
@@ -105,8 +103,6 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             Box(Modifier.widthIn(max = 410.dp).fillMaxWidth().height(68.dp)
                 .graphicsLayer { shadowElevation = 9.dp.toPx(); this.shape = shape }
                 .clip(shape)
-                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.46f),
-                    Color.White.copy(.08f), c.primary.copy(.32f))), shape)
                 .onGloballyPositioned { barOrigin = it.positionInRoot() }
                 .pointerInput(nav, rtl) {
                     var last = ""
@@ -136,12 +132,12 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     } finally { gliding = false }
                 }) {
                 if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
-                    var barSize by remember { mutableStateOf(IntSize.Zero) }
-                    val density = LocalDensity.current.density
-                    val effect = remember(barSize, density) {
-                        if (barSize == IntSize.Zero) null else glassEffect(barSize, density)
+                    val density = LocalDensity.current
+                    val effect = remember(density) {
+                        val radius = with(density) { 18.dp.toPx() }
+                        BlurEffect(radius, radius, TileMode.Clamp)
                     }
-                    Box(Modifier.matchParentSize().onSizeChanged { barSize = it }.graphicsLayer {
+                    Box(Modifier.matchParentSize().graphicsLayer {
                         renderEffect = effect
                     }.drawWithContent {
                         val delta = origin - barOrigin
@@ -149,8 +145,8 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     })
                 }
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                    c.surfaceContainerHigh.copy(if (glass) .42f else .91f),
-                    c.surface.copy(if (glass) .63f else .92f), c.surface.copy(if (glass) .47f else .89f)))))
+                    c.surfaceContainerHigh.copy(if (glass) .68f else .94f),
+                    c.surface.copy(if (glass) .84f else .96f)))))
                 BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
                     val width = maxWidth / tabs.size
                     val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
@@ -160,10 +156,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((width.toPx() * position).toInt(), 0) }
                         .width(width).fillMaxHeight()
                         .graphicsLayer { scaleX = stretch; scaleY = 1f + (stretch - 1f) * .55f }.clip(shape)
-                        .background(Brush.linearGradient(listOf(Color.White.copy(.32f),
-                            c.primary.copy(.34f), c.primary.copy(.17f), Color.White.copy(.25f))))
-                        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.48f),
-                            Color.Transparent, c.primary.copy(.32f))), shape))
+                        .background(Brush.verticalGradient(listOf(c.primary.copy(.42f), c.primary.copy(.19f)))))
                     Row(Modifier.fillMaxSize().selectableGroup()) {
                         for (name in tabs) {
                             val active = route == name
