@@ -1,124 +1,80 @@
 package dev.rez.screenshift
 
 import androidx.compose.animation.core.*
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import coil3.compose.AsyncImage
-import kotlin.math.abs
-import kotlin.math.min
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
-enum class ReviewSwipe { Left, Right, Up }
-
-internal fun reviewAction(delta: Offset, threshold: Float): ReviewSwipe? = when {
-    abs(delta.x) >= abs(delta.y) && delta.x < -threshold -> ReviewSwipe.Left
-    abs(delta.x) >= abs(delta.y) && delta.x > threshold -> ReviewSwipe.Right
-    abs(delta.y) > abs(delta.x) && delta.y < -threshold -> ReviewSwipe.Up
-    else -> null
-}
+internal fun panLimit(image: Float, viewport: Float, zoom: Float) =
+    ((image * zoom - viewport) / 2f).coerceAtLeast(0f)
 
 @Composable
-fun ReviewPhoto(item: Shot, modifier: Modifier, swipe: ((ReviewSwipe) -> Unit)? = null) {
-    var zoomed by remember(item.key) { mutableStateOf(false) }
-    var translation by remember(item.key) { mutableStateOf(Offset.Zero) }
-    var pane by remember { mutableStateOf(IntSize.Zero) }
-    val haptics = LocalHapticFeedback.current
-    var action by remember(item.key) { mutableStateOf<ReviewSwipe?>(null) }
-    var drag by remember(item.key) { mutableStateOf(Offset.Zero) }
-    val shift by animateOffsetAsState(drag, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Swipe")
-    val magnification by animateFloatAsState(if (zoomed) 2.75f else 1f,
-        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Review zoom")
-    val latestSwipe by rememberUpdatedState(swipe)
-    val toggle = {
-        zoomed = !zoomed
-        translation = Offset.Zero
+fun ReviewPhoto(item: Shot, modifier: Modifier, toggle: () -> Unit) {
+    val context = LocalContext.current
+    val request = remember(item.key, item.generation) {
+        ImageRequest.Builder(context).data(item.uri).size(2048, 6144)
+            .placeholderMemoryCacheKey(item.thumbnailKey()).build()
     }
-    val shape = RoundedCornerShape(24.dp)
-    val preview = androidx.compose.ui.platform.LocalInspectionMode.current
+    val preview = LocalInspectionMode.current
     val reveal = remember(item.key) { Animatable(if (preview) 1f else 0f) }
     LaunchedEffect(item.key) { reveal.animateTo(1f, tween(165)) }
-
-    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLowest)
-        .onSizeChanged { pane = it }
-        .pointerInput(item.key) { detectTapGestures(onDoubleTap = { toggle() }) }
-        .pointerInput(item.key, zoomed, swipe != null) {
-            if (!zoomed && swipe == null) return@pointerInput
-            fun reset() {
-                drag = Offset.Zero
-                action = null
-            }
-            try {
-                detectDragGestures(
-                    onDragStart = { reset() },
-                    onDragCancel = { reset() },
-                    onDragEnd = {
-                        val decision = action
-                        reset()
-                        decision?.let { latestSwipe?.invoke(it) }
-                    }
-                ) { change, motion ->
-                    change.consume()
-                    if (!zoomed) {
-                        drag += motion
-                        val next = reviewAction(drag, 58.dp.toPx())
-                        if (next != null && next != action) {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val w = constraints.maxWidth.coerceAtLeast(1).toFloat()
+        val h = constraints.maxHeight.coerceAtLeast(1).toFloat()
+        val iw = item.width?.takeIf { it > 0 }?.toFloat() ?: w
+        val ih = item.height?.takeIf { it > 0 }?.toFloat() ?: h
+        val fit = minOf(w / iw, h / ih)
+        val readable = (w / (iw * fit)).coerceIn(2.6f, 30f)
+        var zoom by remember { mutableFloatStateOf(1f) }
+        var pan by remember { mutableStateOf(Offset.Zero) }
+        val scope = rememberCoroutineScope()
+        var job by remember { mutableStateOf<Job?>(null) }
+        val tap by rememberUpdatedState(toggle)
+        fun adjust(scale: Float, shift: Offset) {
+            zoom = scale.coerceIn(1f, maxOf(6f, readable))
+            val dx = panLimit(iw * fit, w, zoom)
+            val dy = panLimit(ih * fit, h, zoom)
+            pan = Offset(shift.x.coerceIn(-dx, dx), shift.y.coerceIn(-dy, dy))
+        }
+        val transform = rememberTransformableState { center: Offset, factor: Float, shift: Offset, _: Float ->
+            job?.cancel()
+            val anchor = center - Offset(w/2, h/2)
+            adjust(zoom * factor, (pan - anchor) * factor + anchor + shift)
+        }
+        AsyncImage(request, item.name, Modifier.fillMaxSize()
+            .pointerInput(w, h) {
+                detectTapGestures(onTap = { tap() }, onDoubleTap = { point ->
+                    job?.cancel()
+                    val from = zoom
+                    val origin = pan
+                    val target = if (from > 1f) 1f else readable
+                    val end = (Offset(w/2, h/2) - point) * (target - 1f)
+                    job = scope.launch {
+                        animate(0f, 1f, animationSpec = tween(220)) { t, _ ->
+                            adjust(from + (target - from) * t, origin + (end - origin) * t)
                         }
-                        action = next
-                    } else {
-                        val width = item.width?.takeIf { it > 0 } ?: pane.width.coerceAtLeast(1)
-                        val height = item.height?.takeIf { it > 0 } ?: pane.height.coerceAtLeast(1)
-                        val fit = min(pane.width.toFloat() / width, pane.height.toFloat() / height)
-                        val boundX = ((width * fit * 2.75f - pane.width) / 2f).coerceAtLeast(0f)
-                        val boundY = ((height * fit * 2.75f - pane.height) / 2f).coerceAtLeast(0f)
-                        translation = Offset((translation.x + motion.x).coerceIn(-boundX, boundX),
-                            (translation.y + motion.y).coerceIn(-boundY, boundY))
+                        adjust(target, end)
                     }
-                }
-            } finally { reset() }
-        }) {
-        AsyncImage(item.uri, item.name, Modifier.fillMaxSize().graphicsLayer {
-            alpha = reveal.value
-            scaleX = magnification * (.975f + .025f * reveal.value)
-            scaleY = scaleX
-            translationX = translation.x + shift.x.coerceIn(-160.dp.toPx(), 160.dp.toPx()) * .24f
-            translationY = translation.y + shift.y.coerceIn(-160.dp.toPx(), 160.dp.toPx()) * .2f
-            rotationZ = (shift.x / 100.dp.toPx()).coerceIn(-1.5f, 1.5f)
-        }, contentScale = ContentScale.Fit)
-        androidx.compose.animation.AnimatedContent(action, Modifier.align(Alignment.TopCenter).padding(12.dp),
-            label = "Swipe action") { decision ->
-            if (decision != null) {
-                val colors = MaterialTheme.colorScheme
-                Surface(shape = MaterialTheme.shapes.extraLarge,
-                    color = if (decision == ReviewSwipe.Left) colors.errorContainer else colors.primaryContainer) {
-                    Text(when (decision) {
-                        ReviewSwipe.Left -> "Mark for trash"
-                        ReviewSwipe.Right -> "Skip"
-                        ReviewSwipe.Up -> "File…"
-                    }, Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-        FilledTonalIconButton(toggle, Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
-            Icon(if (zoomed) Icons.Rounded.ZoomOut else Icons.Rounded.ZoomIn, if (zoomed) "Reset zoom" else "Zoom in")
-        }
+                })
+            }.transformable(transform, canPan = { zoom > 1f })
+            .graphicsLayer {
+                alpha = reveal.value
+                scaleX = zoom * (.985f + .015f * reveal.value)
+                scaleY = scaleX
+                translationX = pan.x
+                translationY = pan.y
+            }, contentScale = ContentScale.Fit)
     }
 }

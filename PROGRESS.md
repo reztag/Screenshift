@@ -1,5 +1,11 @@
 # Screenshift progress
 
+## 0.5.0 • Full-screen review and Library layouts
+
+- Grouped the review orders under Unsorted. Decisions use buttons, with zoom and pan reserved for inspecting the screenshot. The Gallery selection toolbar now has three connected actions.
+- Added live hue preview and a persistent Library grid or list preference.
+- Added a cached refraction effect on Android 13 and newer, with blur on Android 12 and a tinted fallback on earlier devices. Only the navigation backdrop is filtered. Real-world scrolling performance still needs device feedback.
+
 ## 0.4.0 • Review and selection
 
 - Compact selection actions with visible labels and a separate Clear button. Removed the review shortcut and Compare nearby.

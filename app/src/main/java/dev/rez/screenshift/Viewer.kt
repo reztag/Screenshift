@@ -174,20 +174,14 @@ fun ScreenshotViewer(
             androidx.compose.animation.AnimatedVisibility(controls, chrome.align(Alignment.BottomCenter),
                 enter = fadeIn() + slideInVertically { it / 4 },
                 exit = fadeOut(tween(120)) + slideOutVertically { it / 4 }) {
-                Row(Modifier.height(76.dp).fillMaxWidth().padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton({ editTags(shot) }) { Icon(Icons.Rounded.Sell, "Edit tags") }
+                Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.Center) {
                     val pending = shot.key in marked
-                    FilledTonalIconToggleButton(pending, { mark(shot, it) }) {
-                        Icon(if (pending) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline,
-                            if (pending) "Unmark" else "Mark for deletion")
-                    }
-                    if (move != null) ActionButton({ move(shot) }, Modifier.weight(1f, fill = false)) {
-                        Icon(painterResource(R.drawable.folder), null, Modifier.size(19.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Move", maxLines = 1)
-                    }
+                    SelectionTools(
+                        move = move?.let { action -> { action(shot) } },
+                        tag = { editTags(shot) },
+                        mark = { mark(shot, !pending) },
+                        marked = pending
+                    )
                 }
             }
         }

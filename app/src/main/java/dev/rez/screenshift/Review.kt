@@ -4,6 +4,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,6 +169,7 @@ private fun ReviewHome(
     start: (ReviewMode) -> Unit, showMoves: () -> Unit, showTrash: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val unsorted = pool.size
     val available = remember(s.items, s.org.trash) { s.items.filterNot { it.key in s.org.trash } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -183,32 +193,56 @@ private fun ReviewHome(
             }
         }
         if (unsorted > 0) {
-            Surface(onClick = { start(ReviewMode.Shuffle) }, enabled = !s.busy,
-                shape = RoundedCornerShape(36.dp, 36.dp, 16.dp, 16.dp), color = c.primaryContainer) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 180.dp).padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Shuffle unsorted", style = MaterialTheme.typography.headlineSmall)
-                        Text(screenshotCount(unsorted), style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Surface(shape = CircleShape, color = c.primary) {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Shuffle, null, Modifier.size(19.dp))
-                                Text("Start", style = MaterialTheme.typography.labelLarge)
+            var order by rememberSaveable { mutableStateOf(ReviewMode.Shuffle) }
+            Surface(shape = RoundedCornerShape(32.dp), color = c.surfaceContainer) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            Text(unsorted.toString(), style = MaterialTheme.typography.displaySmall,
+                                color = c.primary, maxLines = 1)
+                            Text(if (unsorted == 1) "Unsorted screenshot" else "Unsorted screenshots",
+                                style = MaterialTheme.typography.titleMedium)
+
+                        }
+                        ShuffleDeck(pool, order)
+                    }
+                    Text("Review order", style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(start = 4.dp))
+                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (choice in listOf(ReviewMode.Shuffle, ReviewMode.Newest, ReviewMode.Oldest)) {
+                            val active = order == choice
+                            val radius by animateDpAsState(if (active) 28.dp else 9.dp,
+                                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Order shape")
+                            val tint by animateColorAsState(if (active) c.tertiaryContainer else c.surfaceContainerHigh,
+                                MaterialTheme.motionScheme.fastEffectsSpec(), label = "Order color")
+                            val ink = if (active) c.onTertiaryContainer else c.onSurfaceVariant
+                            Column(Modifier.weight(1f).clip(RoundedCornerShape(radius.coerceAtLeast(0.dp)))
+                                .background(tint).selectable(active, role = Role.RadioButton, onClick = {
+                                    if (choice != order) feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                                    order = choice
+                                })
+                                .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(when (choice) {
+                                    ReviewMode.Newest -> Icons.Rounded.ArrowDownward
+                                    ReviewMode.Oldest -> Icons.Rounded.ArrowUpward
+                                    else -> Icons.Rounded.Shuffle
+                                }, null, Modifier.size(19.dp), tint = ink)
+                                Text(choice.name, color = ink, style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                    ShuffleDeck(pool)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (mode in listOf(ReviewMode.Newest, ReviewMode.Oldest)) {
-                    Surface(onClick = { start(mode) }, enabled = !s.busy, modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp), color = c.surfaceContainerHigh) {
-                        Text(mode.title, Modifier.padding(vertical = 16.dp, horizontal = 14.dp),
-                            style = MaterialTheme.typography.titleMedium)
+                    Text(when (order) {
+                        ReviewMode.Newest -> "Start with your most recent screenshot."
+                        ReviewMode.Oldest -> "Start with your earliest screenshot."
+                        else -> "See each screenshot once, in random order."
+                    }, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
+                        color = c.onSurfaceVariant)
+                    Button({ start(order) }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                        Text(if (canResume) "Start new review" else "Start review", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(10.dp))
+                        Icon(Icons.Rounded.ArrowForward, null, Modifier.size(20.dp))
                     }
                 }
             }
@@ -216,11 +250,11 @@ private fun ReviewHome(
             Text("No unsorted screenshots to review.", color = c.onSurfaceVariant)
         }
         if (available.isNotEmpty()) {
-            Surface({ random(available) }, enabled = !s.busy, color = c.tertiaryContainer,
+            Surface({ random(available) }, enabled = !s.busy, color = c.surfaceContainerHigh,
                 shape = RoundedCornerShape(26.dp)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.Casino, null, Modifier.size(30.dp))
+                    Emblem(Modifier.size(44.dp)) { Icon(Icons.Rounded.Casino, null, Modifier.size(22.dp)) }
                     Column(Modifier.weight(1f)) {
                         Text("Random screenshot", style = MaterialTheme.typography.titleMedium)
                         Text("From all collections", style = MaterialTheme.typography.bodySmall)
@@ -229,29 +263,46 @@ private fun ReviewHome(
                 }
             }
         }
-        ReviewQueues(s, showMoves, showTrash)
+        if (s.org.moves.isNotEmpty() || s.org.trash.isNotEmpty()) {
+            Text("Pending changes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
+            ReviewQueues(s, showMoves, showTrash)
+        }
     }
 }
 
 @Composable
-private fun ShuffleDeck(pool: List<Shot>) {
+private fun ShuffleDeck(pool: List<Shot>, order: ReviewMode) {
     val preview = androidx.compose.ui.platform.LocalInspectionMode.current
     var open by remember { mutableStateOf(preview) }
     LaunchedEffect(Unit) { open = true }
     val spread by animateFloatAsState(if (open) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "Shuffle deck")
-    Box(Modifier.size(118.dp, 134.dp), contentAlignment = Alignment.Center) {
+    val direction by animateFloatAsState(when (order) {
+        ReviewMode.Oldest -> -1f
+        ReviewMode.Newest -> 1f
+        else -> 0f
+    }, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Deck order")
+    val ends = remember(pool) { pool.minWithOrNull(latestFirst) to pool.maxWithOrNull(latestFirst) }
+    Box(Modifier.size(112.dp, 106.dp), contentAlignment = Alignment.Center) {
         for (i in 0..2) {
-            val shot = pool[(i * (pool.size / 3).coerceAtLeast(1)) % pool.size]
+            val sample = pool[(i * (pool.size / 3).coerceAtLeast(1)) % pool.size]
+            val shot = when {
+                i != 2 -> sample
+                order == ReviewMode.Newest -> ends.first ?: sample
+                order == ReviewMode.Oldest -> ends.second ?: sample
+                else -> sample
+            }
             val tilt = listOf(-14f, 14f, 1f)[i]
-            AsyncImage(shot.uri, null, Modifier.size(78.dp, 110.dp).graphicsLayer {
-                rotationZ = tilt * spread
-                translationX = tilt.dp.toPx() * spread
+            androidx.compose.animation.Crossfade(shot, Modifier.size(61.dp, 84.dp).graphicsLayer {
+                rotationZ = tilt * spread + direction * 6f
+                translationX = tilt.dp.toPx() * spread * (1f - .45f * kotlin.math.abs(direction))
                 translationY = if (i == 2) 6.dp.toPx() else 0f
                 shadowElevation = 6.dp.toPx()
                 shape = RoundedCornerShape(14.dp)
             }.background(MaterialTheme.colorScheme.surfaceBright, RoundedCornerShape(14.dp))
-                .padding(3.dp).clip(RoundedCornerShape(11.dp)), contentScale = ContentScale.Crop)
+                .padding(3.dp).clip(RoundedCornerShape(11.dp)), label = "Review cover") { cover ->
+                AsyncImage(cover.uri, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
         }
     }
 }
@@ -267,7 +318,7 @@ fun ReviewTopBar(title: String, close: () -> Unit, end: @Composable RowScope.() 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ActiveReview(
     s: GalleryState, root: Root, item: Shot, index: Int,
@@ -278,62 +329,81 @@ private fun ActiveReview(
     val c = MaterialTheme.colorScheme
     val pass = s.org.review
     val pins = remember(s.org.pins, root) { s.org.pins.filter(root::allows).take(6) }
-    Column(Modifier.fillMaxSize()) {
-        ReviewTopBar(pass.mode?.title ?: "Review", close) {
-            FilledTonalIconButton(undo, enabled = pass.undo != null && !s.busy) {
-                Icon(Icons.Rounded.Undo, "Undo last decision")
-            }
+    var controls by rememberSaveable { mutableStateOf(true) }
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val top by animateDpAsState(if (controls) 68.dp else 0.dp, label = "Review header")
+        val bottom by animateDpAsState(if (!controls) 0.dp else if (pins.isEmpty()) 84.dp else 134.dp,
+            label = "Review actions")
+        key(item.key) {
+            ReviewPhoto(item, Modifier.fillMaxSize().padding(top = top, bottom = bottom)) { controls = !controls }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("${index + 1} of ${pass.queue.size}", Modifier.weight(1f),
-                color = c.primary, style = MaterialTheme.typography.titleMedium)
-            Text(date(item.time, "d MMM yyyy  ·  HH:mm"), color = c.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge)
-        }
-        val fraction by animateFloatAsState((index + 1f) / pass.queue.size,
-            MaterialTheme.motionScheme.fastEffectsSpec(), label = "Review progress")
-        LinearProgressIndicator(progress = { fraction },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-            val previewHeight = (maxHeight * .76f).coerceIn(220.dp, 710.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                key(item.key) {
-                    ReviewPhoto(item, Modifier.fillMaxWidth().height(previewHeight),
-                        swipe = if (s.busy) null else { gesture ->
-                            when (gesture) {
-                                ReviewSwipe.Left -> mark()
-                                ReviewSwipe.Right -> skip()
-                                ReviewSwipe.Up -> pick()
-                            }
-                        })
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (path in pins) {
-                        SuggestionChip(onClick = { file(path) }, enabled = !s.busy,
-                            label = { Text(root.label(path), maxLines = 1, overflow = TextOverflow.Ellipsis) })
+        androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter)) {
+            Column {
+                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close review") }
+                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Text("${index + 1} of ${pass.queue.size}", style = MaterialTheme.typography.titleMedium)
+                        val compact = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+                        Text(date(item.time, if (compact) "d MMM yyyy" else "d MMM yyyy  ·  HH:mm"), color = c.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
-                    AssistChip(pick, label = { Text(if (pins.isEmpty()) "Collection" else "More collections") },
-                        enabled = !s.busy, leadingIcon = { Icon(painterResource(R.drawable.folder), null, Modifier.size(18.dp)) })
+                    IconButton(undo, enabled = pass.undo != null && !s.busy) {
+                        Icon(Icons.Rounded.Undo, "Undo last decision")
+                    }
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Pending changes") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Queued moves (${s.org.moves.size})") },
+                                { menu = false; showMoves() }, enabled = s.org.moves.isNotEmpty())
+                            DropdownMenuItem({ Text("Pending trash (${s.org.trash.size})") },
+                                { menu = false; showTrash() })
+                        }
+                    }
                 }
-                ReviewQueues(s, showMoves, showTrash)
+                val fraction by animateFloatAsState((index + 1f) / pass.queue.size,
+                    MaterialTheme.motionScheme.fastEffectsSpec(), label = "Review progress")
+                LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    waveSpeed = 0.dp)
             }
         }
-        Surface(color = c.surfaceContainer, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalIconButton(mark, enabled = !s.busy, colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
-                    Icon(Icons.Rounded.DeleteOutline, "Mark for trash")
+        androidx.compose.animation.AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter)) {
+            Column {
+                if (pins.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().height(50.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    items(pins) { path ->
+                        SuggestionChip({ file(path) }, enabled = !s.busy,
+                            icon = { Icon(painterResource(R.drawable.folder), null, Modifier.size(17.dp)) },
+                            label = { Text(root.label(path), maxLines = 1) })
+                    }
                 }
-                FilledTonalIconButton(tags, enabled = !s.busy) { Icon(Icons.Rounded.Sell, "Edit tags") }
-                FilledTonalButton(skip, Modifier.weight(1f), enabled = !s.busy,
-                    contentPadding = PaddingValues(8.dp)) { Text("Skip") }
-                Button(pick, Modifier.weight(1f), enabled = !s.busy,
-                    contentPadding = PaddingValues(8.dp)) { Text("File…") }
+                Row(Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ReviewAction("Move", Icons.Rounded.DriveFileMove, c.primary, c.onPrimary, !s.busy, pick)
+                    ReviewAction("Tags", Icons.Rounded.Sell, c.surfaceContainerHigh, c.onSurface, !s.busy, tags)
+                    ReviewAction("Skip", Icons.Rounded.SkipNext, c.surfaceContainerHigh, c.onSurface, !s.busy, skip)
+                    ReviewAction("Trash", Icons.Rounded.DeleteOutline, c.surfaceContainerHigh, c.error, !s.busy, mark)
+                }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RowScope.ReviewAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+                                 color: Color, ink: Color, enabled: Boolean, click: () -> Unit) {
+    Button(click, modifier = Modifier.weight(1f).height(68.dp), enabled = enabled,
+        shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(22.dp), pressedShape = RoundedCornerShape(14.dp)),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = ink),
+        contentPadding = PaddingValues(0.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+            Icon(icon, null, Modifier.size(24.dp))
+            Text(label, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(11.sp, 15.sp))
         }
     }
 }
@@ -349,7 +419,7 @@ private fun ReviewDestination(s: GalleryState, root: Root, item: Shot, close: ()
     }
     val matching = folders.filter { it != item.path && root.label(it).contains(name, ignoreCase = true) }
     val newFolder = name.isNotEmpty() && validName(name) && folders.none { root.label(it).equals(name, true) }
-    Panel("File in collection", close) {
+    Panel("Queue a move", close) {
         OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             label = { Text("Find or create a collection") }, singleLine = true, shape = CircleShape,
             isError = name.isNotEmpty() && !validName(name))

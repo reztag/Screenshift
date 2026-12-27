@@ -591,39 +591,41 @@ private fun GridGlyph() {
 }
 
 @Composable
-private fun SelectionTools(move: (() -> Unit)?, tag: () -> Unit, mark: () -> Unit, marked: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = CircleShape, color = colors.surfaceContainerHigh, shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, colors.onSurface.copy(alpha = .14f))) {
-        Row(Modifier.padding(horizontal = 5.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (move != null) {
-                SelectionAction("Move", move, colors.primary) {
-                    Icon(painterResource(R.drawable.folder), null, Modifier.size(17.dp))
-                }
-                VerticalDivider(Modifier.height(16.dp))
+internal fun SelectionTools(move: (() -> Unit)?, tag: () -> Unit, mark: () -> Unit, marked: Boolean) {
+    val c = MaterialTheme.colorScheme
+    Surface(shape = CircleShape, color = c.surfaceContainerLowest, shadowElevation = 8.dp) {
+        Row(Modifier.widthIn(max = if (move == null) 226.dp else 338.dp).fillMaxWidth(.94f).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (move != null) SelectionAction("Move", move, c.primary, c.onPrimary, first = true) {
+                Icon(painterResource(R.drawable.folder), null, Modifier.size(19.dp))
             }
-            SelectionAction("Tags", tag, colors.onSurface) {
-                Icon(Icons.Rounded.Sell, null, Modifier.size(16.dp))
+            SelectionAction("Tags", tag, c.secondaryContainer, c.onSecondaryContainer, first = move == null) {
+                Icon(Icons.Rounded.Sell, null, Modifier.size(18.dp))
             }
-            VerticalDivider(Modifier.height(16.dp))
-            SelectionAction(if (marked) "Unmark" else "Mark for trash", mark,
-                if (marked) colors.onSurface else colors.error) {
-                Icon(if (marked) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp))
+            SelectionAction(if (marked) "Unmark" else "Trash", mark, c.surfaceContainerHigh,
+                if (marked) c.onSurface else c.error, last = true) {
+                Icon(if (marked) Icons.Rounded.RestoreFromTrash else Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp))
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SelectionAction(label: String, action: () -> Unit,
-                            color: androidx.compose.ui.graphics.Color, icon: @Composable () -> Unit) {
-    TextButton(action, modifier = Modifier.heightIn(min = 48.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = color)) {
-        icon()
-        Spacer(Modifier.width(5.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+private fun RowScope.SelectionAction(label: String, action: () -> Unit,
+    fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color,
+    first: Boolean = false, last: Boolean = false, icon: @Composable () -> Unit) {
+    val start = if (first) 28.dp else 8.dp
+    val end = if (last) 28.dp else 8.dp
+    Button(action, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+        shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(start, end, end, start), pressedShape = CircleShape),
+        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)) {
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f && label != "Unmark") {
+            icon()
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

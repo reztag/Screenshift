@@ -6,12 +6,12 @@ An offline, dark-only Android screenshot organizer. Requires Android 11 or later
 
 Tap a bottom tab or hold one until the haptic tick and glide across the bar to change sections.
 
-- **Gallery** opens the folder you confirm. Tap the folder pill to filter collections. Pinch the grid or tap the grid icon for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to select screenshots, then choose **Move**, **Tags** or **Mark for trash**. Tap **Clear** to exit selection.
+- **Gallery** opens the folder you confirm. Tap the folder pill to filter collections. Pinch the grid or tap the grid icon for 3–6 columns. Drag the right handle to scrub live or tap the month to jump. Search by name, collection, tags or dates. Hold a thumbnail to select screenshots, then choose **Move**, **Tags** or **Trash**. Trash marks the selection for later confirmation. Tap **Clear** to exit selection.
 - **Viewer** opens from the thumbnail. Swipe horizontally for adjacent images, pinch or double-tap to zoom, tap to hide controls and swipe down while unzoomed to close. Tap the date for details. The arrow leaving a square opens Android’s app chooser with temporary read access to this image. The paper plane shares it.
-- **Organize** offers Shuffle unsorted, newest first, oldest first and resume. Swipe right to skip, left to mark for trash, or up to file. Tap a pin to queue a move. Undo reverses the last review decision before applying it. **Random screenshot** opens a shuffled viewer across all collections, excluding items marked for trash. Browsing there leaves your review position alone.
-- **Library** manages physical collections, pins and colored tags. Swipe between Collections and Tags or tap the tabs. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice and backups.
+- **Organize** lets you choose Shuffle, Newest or Oldest for unsorted screenshots. Tap **Start review** or continue a previous pass. Tap the image to hide controls. Pinch or double-tap to zoom and drag to pan. Use **Move** or a pinned collection to queue a move, **Tags** to edit labels, **Skip** to advance and **Trash** to mark a screenshot. Undo reverses the last review decision before applying it. The overflow menu opens pending changes. **Random screenshot** opens a shuffled viewer across all collections, excluding items marked for trash. Browsing there leaves your review position alone.
+- **Library** manages physical collections, pins and colored tags. Swipe between Collections and Tags or tap the tabs. Tap the grid or list icon next to the collection sort control to switch layouts. The choice stays on this phone. Long-press and drag a pin to reorder it. Use the gear for appearance, grid size, folder choice and backups. The custom accent previews as you drag and saves when you release the slider.
 
-On Android phones with predictive back enabled, start an edge swipe to preview the previous screen. Slide back to the edge to cancel. In review, the action label and a haptic tick signal when you have dragged far enough. Return the image to the center before releasing to cancel.
+On Android phones with predictive back enabled, start an edge swipe to preview the previous screen. Slide back to the edge to cancel.
 
 ## Your files
 
