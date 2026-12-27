@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +68,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     val backdrop = rememberGraphicsLayer()
     var origin by remember { mutableStateOf(Offset.Zero) }
     var barOrigin by remember { mutableStateOf(Offset.Zero) }
+    var barSize by remember { mutableStateOf(IntSize.Zero) }
     val glass = android.os.Build.VERSION.SDK_INT >= 31 && !androidx.compose.ui.platform.LocalInspectionMode.current
     Box(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
         NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize()
@@ -103,6 +106,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             Box(Modifier.widthIn(max = 410.dp).fillMaxWidth().height(68.dp)
                 .graphicsLayer { shadowElevation = 9.dp.toPx(); this.shape = shape }
                 .clip(shape)
+                .onSizeChanged { barSize = it }
                 .onGloballyPositioned { barOrigin = it.positionInRoot() }
                 .pointerInput(nav, rtl) {
                     var last = ""
@@ -132,10 +136,9 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     } finally { gliding = false }
                 }) {
                 if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
-                    val density = LocalDensity.current
-                    val effect = remember(density) {
-                        val radius = with(density) { 18.dp.toPx() }
-                        BlurEffect(radius, radius, TileMode.Clamp)
+                    val density = LocalDensity.current.density
+                    val effect = remember(barSize, density, c.surfaceContainerHigh, c.surface) {
+                        glassEffect(barSize, density, c.surfaceContainerHigh, c.surface)
                     }
                     Box(Modifier.matchParentSize().graphicsLayer {
                         renderEffect = effect
@@ -143,10 +146,10 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                         val delta = origin - barOrigin
                         translate(delta.x, delta.y) { drawLayer(backdrop) }
                     })
+                } else {
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                        c.surfaceContainerHigh.copy(.94f), c.surface.copy(.96f)))))
                 }
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                    c.surfaceContainerHigh.copy(if (glass) .68f else .94f),
-                    c.surface.copy(if (glass) .84f else .96f)))))
                 BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
                     val width = maxWidth / tabs.size
                     val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
