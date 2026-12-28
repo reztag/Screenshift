@@ -13,6 +13,7 @@ private const val SELECTION_LIMIT = 2000
 internal const val SELECTION_LIMIT_MESSAGE = "Android allows up to 2,000 items per request."
 
 data class TrashOutcome(val moved: Int, val requested: Int)
+data class MoveOutcome(val moved: Int, val destinations: List<String>, val skipped: Int)
 
 data class GalleryState(
     val access: Access = Access.Denied,
@@ -34,7 +35,7 @@ data class GalleryState(
     val restoring: Restore? = null,
     val progress: Pair<Int, Int>? = null,
     val message: String? = null,
-    val notice: String? = null
+    val moveOutcome: MoveOutcome? = null
 ) {
     val busy get() = activity != null || awaiting
 }
@@ -174,7 +175,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clear() = data.update { it.copy(selected = emptySet()) }
     fun dismissMessage() = data.update { it.copy(message = null) }
-    fun dismissNotice() = data.update { it.copy(notice = null) }
+    fun dismissMoveOutcome() = data.update { it.copy(moveOutcome = null) }
     fun dismissTrashOutcome() = data.update { it.copy(trashOutcome = null) }
     fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open && it.selected.isNotEmpty(), plan = null) }
 
@@ -233,11 +234,6 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                         updated.renamed(plan.renameFrom, plan.target, plan.root) else updated
                 }
             }
-            val notice = when {
-                moved.isEmpty() -> null
-                moved.size == 1 -> "Moved 1 screenshot."
-                else -> "Moved ${moved.size} screenshots."
-            }
             val issue = checks.firstOrNull { it.second.moved == null }?.second?.warning
                 ?: checks.firstNotNullOfOrNull { it.second.warning }
             val unverified = checks.size - moved.size
@@ -245,7 +241,9 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 else issue
             data.update {
                 it.copy(selected = if (it.access == Access.Full) emptySet() else it.selected,
-                    notice = if (warning == null) notice else null,
+                    moveOutcome = if (warning == null && moved.isNotEmpty())
+                        MoveOutcome(moved.size, moved.values.map(Shot::path).distinct(), plan.conflicts.size)
+                    else null,
                     message = if (warning != null && moved.isNotEmpty())
                         "Moved ${moved.size} of ${checks.size}. $warning" else warning ?: it.message)
             }

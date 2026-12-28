@@ -102,14 +102,6 @@ class MainActivity : ComponentActivity() {
                             s.picking -> FolderPicker(s, model, ask, settings)
                             else -> LoadingIndicator(Modifier.align(Alignment.Center))
                         }
-                        if (s.message == null && !s.busy) s.notice?.let { notice ->
-                            LaunchedEffect(notice) {
-                                kotlinx.coroutines.delay(3000)
-                                model.dismissNotice()
-                            }
-                            Snackbar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp)
-                                .padding(bottom = 96.dp)) { Text(notice) }
-                        }
                         if (s.loading && s.root != null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
@@ -126,6 +118,13 @@ class MainActivity : ComponentActivity() {
                 }
                 s.activity?.let { BusyPanel(it, s.progress) }
                 if (!s.busy) s.trashOutcome?.let { TrashResultDialog(it, model::dismissTrashOutcome) }
+                val root = s.root
+                if (!s.busy && s.message == null && root != null) s.moveOutcome?.let { outcome ->
+                    MoveResultDialog(outcome, root, model::dismissMoveOutcome) { path ->
+                        model.dismissMoveOutcome()
+                        model.browse(path)
+                    }
+                }
                 s.message?.let { message ->
                     AlertDialog(onDismissRequest = model::dismissMessage, text = { Text(message) },
                         confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK") } })

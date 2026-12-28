@@ -1,5 +1,7 @@
 package dev.rez.screenshift
 
+import androidx.compose.animation.AnimatedVisibility
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -167,102 +169,149 @@ private fun ReviewHome(
     start: (ReviewMode) -> Unit, showMoves: () -> Unit, showTrash: () -> Unit
 ) {
     val c = MaterialTheme.colorScheme
-    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val unsorted = pool.size
+    val pass = s.org.review
     val available = remember(s.items, s.org.trash) { s.items.filterNot { it.key in s.org.trash } }
+    var order by rememberSaveable { mutableStateOf(ReviewMode.Shuffle) }
+    var choosingOrder by rememberSaveable { mutableStateOf(false) }
+    val marked = s.org.trash.size
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Organize", style = MaterialTheme.typography.displaySmall)
-        if (s.org.trash.isNotEmpty()) TrashShortcut(s, showTrash)
-        if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (canResume) {
-            val pass = s.org.review
-            Surface(onClick = resume, enabled = !s.busy, shape = RoundedCornerShape(30.dp), color = c.tertiaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Column(Modifier.weight(1f)) {
-                        Text("Continue review", style = MaterialTheme.typography.titleMedium)
-                        Text("${pass.mode?.title.orEmpty()} · ${pass.cursor} of ${pass.queue.size} seen",
-                            style = MaterialTheme.typography.bodySmall)
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Organize", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
+            if (marked > 0) {
+                FilledTonalButton(showTrash,
+                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
+                    Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Trash")
+                    Spacer(Modifier.width(7.dp))
+                    Surface(shape = CircleShape, color = c.error, contentColor = c.onError) {
+                        Text(marked.toString(), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelMedium)
                     }
-                    Icon(Icons.Rounded.ArrowForward, null)
                 }
             }
         }
-        if (unsorted > 0) {
-            var order by rememberSaveable { mutableStateOf(ReviewMode.Shuffle) }
+        if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (canResume || pool.isNotEmpty()) {
             Surface(shape = RoundedCornerShape(32.dp), color = c.surfaceContainer) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                            Text(unsorted.toString(), style = MaterialTheme.typography.displaySmall,
-                                color = c.primary, maxLines = 1)
-                            Text(if (unsorted == 1) "Unsorted screenshot" else "Unsorted screenshots",
-                                style = MaterialTheme.typography.titleMedium)
-
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Review unsorted", style = MaterialTheme.typography.headlineSmall)
+                            if (canResume) {
+                                Text(pass.mode?.title ?: "Review in progress", style = MaterialTheme.typography.titleSmall,
+                                    color = c.primary)
+                                Text("${pass.cursor} of ${pass.queue.size} seen", style = MaterialTheme.typography.bodyMedium,
+                                    color = c.onSurfaceVariant)
+                            } else {
+                                Text(screenshotCount(pool.size), style = MaterialTheme.typography.titleMedium, color = c.primary)
+                            }
                         }
-                        ShuffleDeck(pool, order)
+                        if (pool.isNotEmpty() && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) {
+                            ShuffleDeck(pool, order)
+                        }
                     }
-                    Text("Review order", style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(start = 4.dp))
-                    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (choice in listOf(ReviewMode.Shuffle, ReviewMode.Newest, ReviewMode.Oldest)) {
-                            val active = order == choice
-                            val radius by animateDpAsState(if (active) 28.dp else 9.dp,
-                                MaterialTheme.motionScheme.fastSpatialSpec(), label = "Order shape")
-                            val tint by animateColorAsState(if (active) c.tertiaryContainer else c.surfaceContainerHigh,
-                                MaterialTheme.motionScheme.fastEffectsSpec(), label = "Order color")
-                            val ink = if (active) c.onTertiaryContainer else c.onSurfaceVariant
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(radius.coerceAtLeast(0.dp)))
-                                .background(tint).selectable(active, role = Role.RadioButton, onClick = {
-                                    if (choice != order) feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-                                    order = choice
-                                })
-                                .padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(when (choice) {
-                                    ReviewMode.Newest -> Icons.Rounded.ArrowDownward
-                                    ReviewMode.Oldest -> Icons.Rounded.ArrowUpward
-                                    else -> Icons.Rounded.Shuffle
-                                }, null, Modifier.size(19.dp), tint = ink)
-                                Text(choice.name, color = ink, style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (canResume) {
+                        val progress = if (pass.queue.isEmpty()) 0f
+                            else (pass.cursor.toFloat() / pass.queue.size).coerceIn(0f, 1f)
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                        Button(resume, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !s.busy) {
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Continue review")
+                        }
+                        if (pool.isNotEmpty()) {
+                            FilledTonalButton({ choosingOrder = !choosingOrder },
+                                Modifier.fillMaxWidth(), enabled = !s.busy) {
+                                Text(if (choosingOrder) "Hide review options" else "New review")
+                                Spacer(Modifier.width(6.dp))
+                                Icon(if (choosingOrder) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
                             }
                         }
                     }
-                    Text(when (order) {
-                        ReviewMode.Newest -> "Start with your most recent screenshot."
-                        ReviewMode.Oldest -> "Start with your earliest screenshot."
-                        else -> "See each screenshot once, in random order."
-                    }, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.bodySmall,
-                        color = c.onSurfaceVariant)
-                    Button({ start(order) }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
-                        Text(if (canResume) "Start new review" else "Start review", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.width(10.dp))
-                        Icon(Icons.Rounded.ArrowForward, null, Modifier.size(20.dp))
+                    AnimatedVisibility(pool.isNotEmpty() && (!canResume || choosingOrder)) {
+                        ReviewOrderControls(order, { order = it }, enabled = !s.busy) {
+                            choosingOrder = false
+                            start(order)
+                        }
                     }
                 }
             }
-        } else if (!s.loading && !canResume) {
-            Text("No unsorted screenshots to review.", color = c.onSurfaceVariant)
+        } else if (!s.loading) {
+            Surface(shape = RoundedCornerShape(26.dp), color = c.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Review unsorted", style = MaterialTheme.typography.titleLarge)
+                    Text("No unsorted screenshots to review.", color = c.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         if (available.isNotEmpty()) {
-            Surface({ random(available) }, enabled = !s.busy, color = c.surfaceContainerHigh,
-                shape = RoundedCornerShape(26.dp)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Emblem(Modifier.size(44.dp)) { Icon(Icons.Rounded.Casino, null, Modifier.size(22.dp)) }
+            Surface({ random(available) }, enabled = !s.busy, color = c.surfaceContainerLow,
+                shape = RoundedCornerShape(28.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Emblem(Modifier.size(38.dp)) { Icon(Icons.Rounded.Casino, null, Modifier.size(20.dp)) }
                     Column(Modifier.weight(1f)) {
                         Text("Random screenshot", style = MaterialTheme.typography.titleMedium)
-                        Text("From all collections", style = MaterialTheme.typography.bodySmall)
+                        Text("From all collections", style = MaterialTheme.typography.bodySmall,
+                            color = c.onSurfaceVariant)
                     }
-                    Icon(Icons.Rounded.ArrowForward, null)
+                    Icon(Icons.Rounded.ArrowForward, null, Modifier.size(19.dp))
                 }
             }
         }
         if (s.org.moves.isNotEmpty()) ReviewQueues(s, showMoves, showTrash, includeTrash = false)
+    }
+}
+
+@Composable
+private fun ReviewOrderControls(order: ReviewMode, choose: (ReviewMode) -> Unit, enabled: Boolean, start: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Review order", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (choice in listOf(ReviewMode.Shuffle, ReviewMode.Newest, ReviewMode.Oldest)) {
+                val active = order == choice
+                val radius by animateDpAsState(if (active) 28.dp else 9.dp,
+                    MaterialTheme.motionScheme.fastSpatialSpec(), label = "Order shape")
+                val tint by animateColorAsState(if (active) c.tertiaryContainer else c.surfaceContainerHigh,
+                    MaterialTheme.motionScheme.fastEffectsSpec(), label = "Order color")
+                val ink = if (active) c.onTertiaryContainer else c.onSurfaceVariant
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(radius.coerceAtLeast(0.dp)))
+                    .background(tint).selectable(active, role = Role.RadioButton, onClick = {
+                        if (!active) feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                        choose(choice)
+                    })
+                    .padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(when (choice) {
+                        ReviewMode.Newest -> Icons.Rounded.ArrowDownward
+                        ReviewMode.Oldest -> Icons.Rounded.ArrowUpward
+                        else -> Icons.Rounded.Shuffle
+                    }, null, Modifier.size(19.dp), tint = ink)
+                    Text(choice.name, color = ink, style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(when (order) {
+            ReviewMode.Newest -> "Start with your most recent screenshot."
+            ReviewMode.Oldest -> "Start with your earliest screenshot."
+            else -> "See each screenshot once, in random order."
+        }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        Button(start, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            Text("Start review")
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Rounded.ArrowForward, null, Modifier.size(19.dp))
+        }
     }
 }
 

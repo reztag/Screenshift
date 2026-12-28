@@ -203,8 +203,8 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (!selected && libraryTitle != null) Hint("Back to Library") {
-                    FilledTonalIconButton(up) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library") }
+                if (!selected && libraryTitle != null) Hint("Back") {
+                    FilledTonalIconButton(up) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
                 }
                 Text(if (selected) "${selectedItems.size} selected" else libraryTitle ?: "Screenshift",
                     Modifier.weight(1f), style = when {
@@ -336,7 +336,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                         Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
                     if (hasSearch) TextButton(clearSearch) { Text("Reset search") }
                     if (folder != null) TextButton({ openFolder(null) }) { Text("See all screenshots") }
-                    else if (!hasSearch && libraryTitle != null) TextButton(up) { Text("Back to Library") }
+                    else if (!hasSearch && libraryTitle != null) TextButton(up) { Text("Go back") }
                     else if (!hasSearch) TextButton({ vm.refresh(true) }) { Text("Choose folder") }
                 }
             } else if (visible.isNotEmpty()) {

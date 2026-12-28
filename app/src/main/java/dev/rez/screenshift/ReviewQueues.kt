@@ -249,7 +249,6 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
 
 @Composable
 internal fun TrashResultDialog(outcome: TrashOutcome, close: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val remaining = outcome.requested - outcome.moved
     val complete = remaining == 0
     val title = when {
@@ -257,26 +256,59 @@ internal fun TrashResultDialog(outcome: TrashOutcome, close: () -> Unit) {
         outcome.moved == 0 -> "Move couldn’t be verified"
         else -> "Some screenshots moved"
     }
+    ResultCard(close) {
+        Emblem(Modifier.size(52.dp)) {
+            Icon(if (complete) Icons.Rounded.Check else Icons.Rounded.Info, null, Modifier.size(25.dp))
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        val detail = if (complete) {
+            "You can recover ${if (outcome.moved == 1) "this screenshot" else "these screenshots"} from your gallery’s trash."
+        } else {
+            "${outcome.moved} of ${outcome.requested} confirmed. The rest are still marked in Pending trash."
+        }
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ActionButton(close, Modifier.fillMaxWidth()) {
+            Text(if (complete) "Done" else "Back to review")
+        }
+    }
+}
+
+@Composable
+internal fun MoveResultDialog(outcome: MoveOutcome, root: Root, close: () -> Unit, view: (String) -> Unit) {
+    val path = outcome.destinations.singleOrNull()
+    val colors = MaterialTheme.colorScheme
+    ResultCard(close) {
+        Emblem(Modifier.size(52.dp)) { Icon(Icons.Rounded.Done, null, Modifier.size(27.dp)) }
+        Text("Moved ${screenshotCount(outcome.moved)}", style = MaterialTheme.typography.headlineSmall)
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.secondaryContainer) {
+            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.folder), null, Modifier.size(20.dp))
+                Text(if (path != null) root.label(path) else "${outcome.destinations.size} collections",
+                    style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        if (outcome.skipped > 0) {
+            Text("Skipped ${screenshotCount(outcome.skipped)} with matching filenames.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+        if (path == null) ActionButton(close, Modifier.fillMaxWidth()) { Text("Done") }
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(close, Modifier.heightIn(min = 52.dp)) { Text("Done") }
+            ActionButton({ view(path) }, Modifier.weight(1f)) { Text("View collection") }
+        }
+    }
+}
+
+@Composable
+private fun ResultCard(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(horizontal = 22.dp).widthIn(max = 380.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHigh) {
+            shape = RoundedCornerShape(30.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Emblem(Modifier.size(52.dp)) {
-                    Icon(if (complete) Icons.Rounded.Check else Icons.Rounded.Info, null, Modifier.size(25.dp))
-                }
-                Text(title, style = MaterialTheme.typography.headlineSmall)
-                val detail = if (complete) {
-                    "You can recover ${if (outcome.moved == 1) "this screenshot" else "these screenshots"} from your gallery’s trash."
-                } else {
-                    "${outcome.moved} of ${outcome.requested} confirmed. The rest are still marked in Pending trash."
-                }
-                Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                ActionButton(close, Modifier.fillMaxWidth()) {
-                    Text(if (complete) "Done" else "Back to review")
-                }
-            }
+                verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         }
     }
 }

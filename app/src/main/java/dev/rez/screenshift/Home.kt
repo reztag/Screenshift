@@ -204,7 +204,9 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     val tabs = remember { listOf("Gallery", "Organize", "Library") }
     LaunchedEffect(s.filter) {
         s.filter?.let {
-            nav.navigate("Browse/${android.net.Uri.encode(it)}") { launchSingleTop = true }
+            if (nav.currentBackStackEntry?.arguments?.getString("filter") != it) {
+                nav.navigate("Browse/${android.net.Uri.encode(it)}")
+            }
             vm.consumeFilter()
         }
     }
