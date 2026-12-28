@@ -64,22 +64,22 @@ private data class CollectionCard(val path: String, val count: Int, val cover: S
 internal val libraryScrollPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 90.dp)
 
 @Composable
-fun LibraryScreen(s: GalleryState, vm: GalleryViewModel) {
+fun LibraryScreen(s: GalleryState, vm: GalleryViewModel, openSettings: () -> Unit) {
     val context = LocalContext.current
     val layoutPrefs = remember(context) { context.getSharedPreferences("library_layout", Context.MODE_PRIVATE) }
     var showGrid by remember(layoutPrefs) { mutableStateOf(layoutPrefs.getBoolean("collections_grid", false)) }
-    LibraryContent(s, vm, showGrid) {
+    LibraryContent(s, vm, showGrid, openSettings) {
         showGrid = !showGrid
         layoutPrefs.edit().putBoolean("collections_grid", showGrid).apply()
     }
 }
 
 @Composable
-internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boolean, toggleLayout: () -> Unit) {
+internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boolean,
+                            openSettings: () -> Unit, toggleLayout: () -> Unit) {
     val root = s.root ?: return
     val pager = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
-    var settings by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable(root) { mutableStateOf("") }
     var tagQuery by rememberSaveable { mutableStateOf("") }
     var order by rememberSaveable { mutableStateOf(CollectionOrder.Name) }
@@ -117,7 +117,7 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
             verticalAlignment = Alignment.CenterVertically) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
             Hint("Library settings") {
-                FilledTonalIconButton({ settings = true }) { Icon(Icons.Rounded.Settings, "Library settings") }
+                FilledTonalIconButton(openSettings) { Icon(Icons.Rounded.Settings, "Library settings") }
             }
         }
         BoxWithConstraints(
@@ -216,7 +216,6 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
         }
     }
 
-    if (settings) LibrarySettings(s, vm) { settings = false }
     if (create || rename != null) {
         val source = rename?.path
         val dismiss = { create = false; rename = null }

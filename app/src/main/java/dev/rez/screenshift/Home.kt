@@ -233,7 +233,12 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                     }
                 }
             }
-            composable("Library") { Screen { LibraryScreen(s, vm) } }
+            composable("Library") {
+                Screen { LibraryScreen(s, vm) { nav.navigate("Settings") { launchSingleTop = true } } }
+            }
+            composable("Settings") {
+                Screen { LibrarySettings(s, vm) { nav.popBackStack() } }
+            }
             composable("PendingTrash") {
                 Screen { PendingTrash(s, vm) { nav.popBackStack() } }
             }

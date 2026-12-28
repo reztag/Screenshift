@@ -10,7 +10,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -25,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.IntOffset
@@ -52,9 +52,7 @@ fun ScreenshotViewer(
         val key = items[pager.settledPage].key
         pageChanged(key)
         anchor?.follow(key, pager.settledPage)
-        anchor?.hiddenKey = key
     }
-    DisposableEffect(anchor) { onDispose { anchor?.hiddenKey = null } }
     val ctx = LocalContext.current
     var controls by remember { mutableStateOf(true) }
     var details by remember { mutableStateOf(false) }
@@ -69,27 +67,21 @@ fun ScreenshotViewer(
     var draft by remember(shot.key) { mutableStateOf<NoteDraft?>(null) }
     val pins = notes[shot.key].orEmpty()
     val showTools = controls && !placing
-    val topInset by animateDpAsState(if (showTools) 64.dp else 0.dp, tween(185), label = "Viewer header")
-    val bottomInset by animateDpAsState(if (showTools) 76.dp else 0.dp, tween(185), label = "Viewer actions")
-    val openingPainter = remember(anchor) { anchor?.openingPainter }
-    DisposableEffect(anchor) { onDispose { anchor?.openingPainter = null } }
     PhotoLayer(close) { progress, dismiss ->
-        // Hold the pixels already on screen through the morph. Upgrade once it lands.
-        var opened by remember { mutableStateOf(false) }
-        LaunchedEffect(progress) {
-            snapshotFlow { progress.value }.first { it >= 1f }
-            opened = true
-            anchor?.openingPainter = null
-        }
-        Box(Modifier.fillMaxSize()) {
-            HorizontalPager(pager, Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)
-                .photoBounds(anchor, shot, progress), userScrollEnabled = zoom == 1f && !placing,
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val fraction = progress.value.coerceIn(0f, 1f)
+            alpha = fraction
+            scaleX = .98f + .02f * fraction
+            scaleY = scaleX
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f && !placing,
                 key = { items[it].key }) { page ->
                 val item = items[page]
                 val current = item.key == shot.key
                 BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer {
                     val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
-                    translationY = slide * progress.value.coerceIn(0f, 1f)
+                    translationY = slide
                     scaleX = 1f - .045f * distance - .15f * (translationY / size.height).coerceIn(0f, 1f)
                     scaleY = scaleX
                     alpha = 1f - .28f * distance
@@ -114,13 +106,9 @@ fun ScreenshotViewer(
                             adjust(zoom * factor, (offset - anchor) * factor + anchor + pan)
                         }
                     }
-                    val preview = if (page == initialPage) openingPainter else null
-                    val request = remember(item.key, item.generation, opened, preview) {
-                        if (!opened && preview != null) null else {
-                            val limit = if (opened) 2048 else 480
-                            ImageRequest.Builder(ctx).data(item.uri).size(limit, limit * 3)
-                                .placeholderMemoryCacheKey(item.thumbnailKey()).build()
-                        }
+                    val request = remember(item.key, item.generation) {
+                        ImageRequest.Builder(ctx).data(item.uri).size(2048, 6144)
+                            .placeholderMemoryCacheKey(item.thumbnailKey()).build()
                     }
                     AsyncImage(request, item.name, Modifier.fillMaxSize()
                         .pointerInput(item.key, current, w, h, placing) {
@@ -158,13 +146,12 @@ fun ScreenshotViewer(
                             }
                         }.transformable(transform, canPan = { zoom > 1f }).graphicsLayer {
                             if (current) {
-                                val open = progress.value.coerceIn(0f, 1f)
-                                scaleX = 1f + (zoom - 1f) * open
+                                scaleX = zoom
                                 scaleY = scaleX
-                                translationX = offset.x * open
-                                translationY = offset.y * open
+                                translationX = offset.x
+                                translationY = offset.y
                             }
-                        }, placeholder = preview, fallback = preview, contentScale = ContentScale.Fit)
+                        }, contentScale = ContentScale.Fit)
                     if (current && showTools) {
                         pins.forEachIndexed { i, note ->
                             val x = w / 2 + (note.x - .5f) * iw * fit * zoom + offset.x
@@ -174,7 +161,7 @@ fun ScreenshotViewer(
                                     val r = 24.dp.toPx()
                                     IntOffset((x - r).coerceIn(0f, (w - 2*r).coerceAtLeast(0f)).roundToInt(),
                                         (y - r).coerceIn(0f, (h - 2*r).coerceAtLeast(0f)).roundToInt())
-                                }.size(48.dp).graphicsLayer { alpha = ((progress.value - .8f) * 5).coerceIn(0f, 1f) }
+                                }.size(48.dp)
                                     .clip(CircleShape).clickable(onClickLabel = "Read note ${i + 1}") {
                                         draft = NoteDraft(i, note)
                                     }, contentAlignment = Alignment.Center) {
@@ -185,10 +172,8 @@ fun ScreenshotViewer(
                     }
                 }
             }
-            val chrome = Modifier.graphicsLayer { alpha = ((progress.value - .72f) / .28f).coerceIn(0f, 1f) }
-            androidx.compose.animation.AnimatedVisibility(showTools, chrome.align(Alignment.TopCenter),
-                enter = fadeIn() + slideInVertically { -it / 3 },
-                exit = fadeOut(tween(120)) + slideOutVertically { -it / 3 }) {
+            androidx.compose.animation.AnimatedVisibility(showTools, Modifier.align(Alignment.TopCenter),
+                enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
                     Color.Black.copy(.92f), Color.Black.copy(.7f), Color.Transparent)))
                     .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 30.dp),
@@ -232,9 +217,8 @@ fun ScreenshotViewer(
                     }
                 }
             }
-            androidx.compose.animation.AnimatedVisibility(showTools, chrome.align(Alignment.BottomCenter),
-                enter = fadeIn() + slideInVertically { it / 4 },
-                exit = fadeOut(tween(120)) + slideOutVertically { it / 4 }) {
+            androidx.compose.animation.AnimatedVisibility(showTools, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
                 Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
                     Color.Transparent, Color.Black.copy(.73f)))).padding(top = 26.dp, bottom = 12.dp),
                     contentAlignment = Alignment.Center) {

@@ -34,11 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -347,7 +344,6 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 val latestColumns by rememberUpdatedState(columns)
                 Timeline(visible, grid, tools) { dragging ->
                     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
-                        .onGloballyPositioned { anchor.origin = it.positionInRoot() }
                         .galleryGestures(grid, visible, vm, haptic, { latestColumns }, { columns = it }),
                         state = grid,
                         contentPadding = PaddingValues(bottom = if (selected || libraryTitle != null) 0.dp else 98.dp),
@@ -356,12 +352,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     ) {
                         itemsIndexed(visible, key = { _, item -> item.key }) { index, item ->
                             Thumbnail(item, item.key in s.selected, item.key in s.org.trash, dragging,
-                                Modifier.graphicsLayer { alpha = if (anchor.hiddenKey == item.key) 0f else 1f }
-                                    .animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
-                                open = { painter ->
+                                Modifier.animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
+                                open = {
                                     if (selected) vm.select(item) else {
                                         focus.clearFocus()
-                                        anchor.openingPainter = painter
                                         openViewer(visible, index, anchor)
                                     }
                                 },
@@ -444,13 +438,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: Boolean,
-                      modifier: Modifier, open: (androidx.compose.ui.graphics.painter.Painter?) -> Unit, select: () -> Unit) {
+                      modifier: Modifier, open: () -> Unit, select: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val inset by animateDpAsState(if (checked) 6.dp else 0.dp,
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
-    var loadedPainter by remember(item.key, item.generation) {
-        mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null)
-    }
     Box(modifier.aspectRatio(1f).semantics {
         this.selected = checked
         onLongClick(if (checked) "Deselect screenshot" else "Select screenshot") {
@@ -459,7 +450,7 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         }
     }
         .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
-        .clickable { open(loadedPainter) }) {
+        .clickable(onClick = open)) {
         val context = LocalContext.current
         val thumbnail = remember(item.key, item.generation, dragging) {
             if (dragging) coil3.request.ImageRequest.Builder(context).data(item.uri).size(112,112).build()
@@ -467,8 +458,7 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         }
         val padding = inset.coerceAtLeast(0.dp)
         AsyncImage(thumbnail, item.name, Modifier.fillMaxSize().padding(padding)
-            .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop,
-            onSuccess = { loadedPainter = it.painter })
+            .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
         androidx.compose.animation.AnimatedVisibility(checked, Modifier.align(Alignment.TopStart).padding(3.dp),
             enter = scaleIn(initialScale = .65f) + fadeIn(), exit = scaleOut(targetScale = .7f) + fadeOut()) {
             Emblem(Modifier.size(26.dp)) {

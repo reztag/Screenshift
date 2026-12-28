@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,7 +33,14 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
-    Panel("Settings", close) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Hint("Back to Library") {
+                FilledTonalIconButton(close) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library") }
+            }
+            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        }
         SettingsList(s, vm, BuildConfig.VERSION_NAME, close, Modifier.weight(1f))
     }
 }
