@@ -12,10 +12,13 @@ android {
         applicationId = "dev.rez.screenshift"
         minSdk = 30
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.0.1"
+        versionCode = 14
+        versionName = "1.0.2"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         create("personal") {
             initWith(getByName("release"))

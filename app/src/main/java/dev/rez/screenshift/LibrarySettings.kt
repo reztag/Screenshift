@@ -18,8 +18,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.lerp
@@ -27,12 +32,8 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
-    val context = LocalContext.current
-    val version = remember(context) {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }
     Panel("Settings", close) {
-        SettingsList(s, vm, version, close, Modifier.weight(1f, fill = false))
+        SettingsList(s, vm, BuildConfig.VERSION_NAME, close, Modifier.weight(1f))
     }
 }
 
@@ -78,29 +79,31 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
             Surface(shape = groupCorners(0, 2), color = c.surfaceContainerHigh) {
                 Column {
                     SettingsLine(Icons.Rounded.GridView, "Grid columns")
-                    BoxWithConstraints(Modifier.fillMaxWidth()
+                    val position = animateFloatAsState((s.org.columns - 3).coerceIn(0, 3).toFloat(),
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Grid column indicator")
+                    Row(Modifier.fillMaxWidth()
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                        .background(c.surfaceContainerLow, CircleShape).padding(4.dp)) {
-                        val slot = maxWidth / 4
-                        val position by animateFloatAsState((s.org.columns - 3).toFloat(),
-                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Grid column indicator")
-                        val x = position.coerceIn(0f, 3f)
-                        Box(Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
-                            .offset(x = slot * x).width(slot).background(c.primary, CircleShape))
-                        Row(Modifier.fillMaxWidth().selectableGroup()) {
-                            for (count in 3..6) {
-                                val selected = s.org.columns == count
-                                val distance = kotlin.math.abs(x - (count - 3))
-                                val ink = lerp(c.onSurface, c.onPrimary, ((.62f - distance) / .24f).coerceIn(0f, 1f))
-                                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                                    .selectable(selected, role = Role.RadioButton, onClick = {
-                                        if (!selected) vm.columns(count)
+                        .background(c.surfaceContainerLow, CircleShape).padding(4.dp)
+                        .drawBehind {
+                            val slot = size.width / 4
+                            val progress = position.value.coerceIn(0f, 3f)
+                            val index = if (layoutDirection == LayoutDirection.Rtl) 3f - progress else progress
+                            drawRoundRect(c.primary, Offset(slot * index, 0f), Size(slot, size.height),
+                                CornerRadius(size.height / 2))
+                        }.selectableGroup()) {
+                        for (count in 3..6) {
+                            val selected = s.org.columns == count
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                                .selectable(selected, role = Role.RadioButton, onClick = {
+                                    if (!selected) vm.columns(count)
+                                })
+                                .semantics { contentDescription = "$count columns" }
+                                .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                BasicText(count.toString(), Modifier.clearAndSetSemantics {},
+                                    style = MaterialTheme.typography.titleMedium, color = {
+                                        val distance = kotlin.math.abs(position.value.coerceIn(0f, 3f) - (count - 3))
+                                        lerp(c.onSurface, c.onPrimary, ((.62f - distance) / .24f).coerceIn(0f, 1f))
                                     })
-                                    .semantics { contentDescription = "$count columns" }
-                                    .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(count.toString(), Modifier.clearAndSetSemantics {},
-                                        style = MaterialTheme.typography.titleMedium, color = ink)
-                                }
                             }
                         }
                     }

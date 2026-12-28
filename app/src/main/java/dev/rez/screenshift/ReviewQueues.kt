@@ -248,12 +248,26 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
 
 @Composable
 fun PendingMoves(s: GalleryState, root: Root, vm: GalleryViewModel, close: () -> Unit) {
-    val items = remember(s.items, s.org.moves) { s.items.filter { it.key in s.org.moves } }
+    val items = remember(s.items, s.org.moves, s.org.identities, s.org.trash) {
+        s.items.filter { it.key in s.org.moves && it.key !in s.org.trash &&
+            s.org.identities[it.key]?.matchesSource(it) == true }
+    }
+    val unavailable = remember(items, s.org.moves) { s.org.moves.keys - items.mapTo(hashSetOf(), Shot::key) }
+    val batch = remember(items) { items.take(2000).map(Shot::key) }
     val c = MaterialTheme.colorScheme
     Panel("Queued moves", close) {
         Text("Apply to file screenshots in their physical folders.", Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
         if (items.isEmpty()) Text("No accessible screenshots are queued.", Modifier.padding(18.dp))
+        if (unavailable.isNotEmpty() && !s.loading) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${unavailable.size} changed or unavailable", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium)
+                TextButton({ vm.change { it.copy(moves = it.moves - unavailable) } }, enabled = !s.busy) {
+                    Text("Clear")
+                }
+            }
+        }
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(items, key = { it.key }) { shot ->
@@ -280,10 +294,10 @@ fun PendingMoves(s: GalleryState, root: Root, vm: GalleryViewModel, close: () ->
         }
         Button({
             close()
-            vm.applyMoves()
-        }, enabled = items.isNotEmpty() && !s.busy && s.access == Access.Full,
+            vm.applyMoves(batch)
+        }, enabled = batch.isNotEmpty() && !s.busy && !s.loading && s.access == Access.Full,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-            Text("Apply ${items.size} queued moves")
+            Text(if (items.size > batch.size) "Apply first ${batch.size}" else "Apply ${batch.size} queued moves")
         }
     }
 }

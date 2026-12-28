@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,6 +23,7 @@ internal fun Shot.thumbnailKey() = "thumb:$key:$generation"
 
 class GridAnchor(private val grid: LazyGridState) {
     var hiddenKey by mutableStateOf<String?>(null)
+    var openingPainter: Painter? = null
     var origin by mutableStateOf(Offset.Zero)
 
     fun bounds(key: String): Rect? {
@@ -49,7 +51,6 @@ fun PhotoLayer(close: () -> Unit, dim: () -> Float = { 1f },
         motion = scope.launch {
             val spec = when {
                 target == 0f -> tween<Float>(100 + (135 * progress.floatValue).toInt(), easing = LinearOutSlowInEasing)
-                progress.floatValue > 0f -> spring(dampingRatio = .91f, stiffness = 540f)
                 else -> tween(255, easing = FastOutSlowInEasing)
             }
             animate(progress.floatValue, target, animationSpec = spec) { value, _ ->

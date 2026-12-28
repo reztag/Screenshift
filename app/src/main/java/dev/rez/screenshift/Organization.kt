@@ -88,10 +88,14 @@ fun Org.withIdentities(index: Map<String, Shot>): Org {
 
 fun Org.renamed(old: String, target: String, root: Root): Org {
     val replacement = target.takeUnless { it == root.path }
+    val activity = collectionActivity - old
+    val lastUsed = collectionActivity[old]
     return copy(
         pins = pins.mapNotNull { if (it == old) replacement else it }.distinct(),
         folders = (folders - old) + listOfNotNull(replacement),
-        moves = moves.mapValues { if (it.value == old) target else it.value }
+        moves = moves.mapValues { if (it.value == old) target else it.value },
+        collectionActivity = if (replacement != null && lastUsed != null && replacement !in activity)
+            activity + (replacement to lastUsed) else activity
     )
 }
 

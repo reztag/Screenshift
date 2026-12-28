@@ -358,9 +358,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                             Thumbnail(item, item.key in s.selected, item.key in s.org.trash, dragging,
                                 Modifier.graphicsLayer { alpha = if (anchor.hiddenKey == item.key) 0f else 1f }
                                     .animateItem(fadeInSpec = null, placementSpec = tween(190), fadeOutSpec = null),
-                                open = {
+                                open = { painter ->
                                     if (selected) vm.select(item) else {
                                         focus.clearFocus()
+                                        anchor.openingPainter = painter
                                         openViewer(visible, index, anchor)
                                     }
                                 },
@@ -430,7 +431,8 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             })
     }
     if (datePicker) {
-        GalleryDatePicker(fromDate, toDate, close = { datePicker = false }) { startDay, endDay ->
+        GalleryDatePicker(fromDate, toDate, s.items.lastOrNull { it.time > 0L }?.time,
+            close = { datePicker = false }) { startDay, endDay ->
             fromDate = startDay
             toDate = endDay
             datePicker = false
@@ -442,10 +444,13 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: Boolean,
-                      modifier: Modifier, open: () -> Unit, select: () -> Unit) {
+                      modifier: Modifier, open: (androidx.compose.ui.graphics.painter.Painter?) -> Unit, select: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val inset by animateDpAsState(if (checked) 6.dp else 0.dp,
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
+    var loadedPainter by remember(item.key, item.generation) {
+        mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null)
+    }
     Box(modifier.aspectRatio(1f).semantics {
         this.selected = checked
         onLongClick(if (checked) "Deselect screenshot" else "Select screenshot") {
@@ -454,7 +459,7 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         }
     }
         .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
-        .clickable(onClick = open)) {
+        .clickable { open(loadedPainter) }) {
         val context = LocalContext.current
         val thumbnail = remember(item.key, item.generation, dragging) {
             if (dragging) coil3.request.ImageRequest.Builder(context).data(item.uri).size(112,112).build()
@@ -462,7 +467,8 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
         }
         val padding = inset.coerceAtLeast(0.dp)
         AsyncImage(thumbnail, item.name, Modifier.fillMaxSize().padding(padding)
-            .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop)
+            .clip(RoundedCornerShape(3.dp + padding * 2)), contentScale = ContentScale.Crop,
+            onSuccess = { loadedPainter = it.painter })
         androidx.compose.animation.AnimatedVisibility(checked, Modifier.align(Alignment.TopStart).padding(3.dp),
             enter = scaleIn(initialScale = .65f) + fadeIn(), exit = scaleOut(targetScale = .7f) + fadeOut()) {
             Emblem(Modifier.size(26.dp)) {
@@ -579,22 +585,6 @@ private fun GalleryTagPicker(available: List<String>, active: List<String>, clos
         ActionButton(close, Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text("Done")
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GalleryDatePicker(start: Long?, end: Long?, close: () -> Unit, apply: (Long?, Long?) -> Unit) {
-    val state = rememberDateRangePickerState(initialSelectedStartDateMillis = start,
-        initialSelectedEndDateMillis = end)
-    DatePickerDialog(onDismissRequest = close,
-        confirmButton = {
-            TextButton(onClick = {
-                apply(state.selectedStartDateMillis, state.selectedEndDateMillis ?: state.selectedStartDateMillis)
-            }, enabled = state.selectedStartDateMillis != null) { Text("Apply") }
-        },
-        dismissButton = { TextButton(close) { Text("Cancel") } }) {
-        DateRangePicker(state, modifier = Modifier.fillMaxWidth().heightIn(max = 490.dp))
     }
 }
 

@@ -10,6 +10,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -68,9 +69,20 @@ fun ScreenshotViewer(
     var draft by remember(shot.key) { mutableStateOf<NoteDraft?>(null) }
     val pins = notes[shot.key].orEmpty()
     val showTools = controls && !placing
+    val topInset by animateDpAsState(if (showTools) 64.dp else 0.dp, tween(185), label = "Viewer header")
+    val bottomInset by animateDpAsState(if (showTools) 76.dp else 0.dp, tween(185), label = "Viewer actions")
+    val openingPainter = remember(anchor) { anchor?.openingPainter }
+    DisposableEffect(anchor) { onDispose { anchor?.openingPainter = null } }
     PhotoLayer(close) { progress, dismiss ->
+        // Hold the pixels already on screen through the morph. Upgrade once it lands.
+        var opened by remember { mutableStateOf(false) }
+        LaunchedEffect(progress) {
+            snapshotFlow { progress.value }.first { it >= 1f }
+            opened = true
+            anchor?.openingPainter = null
+        }
         Box(Modifier.fillMaxSize()) {
-            HorizontalPager(pager, Modifier.fillMaxSize()
+            HorizontalPager(pager, Modifier.fillMaxSize().padding(top = topInset, bottom = bottomInset)
                 .photoBounds(anchor, shot, progress), userScrollEnabled = zoom == 1f && !placing,
                 key = { items[it].key }) { page ->
                 val item = items[page]
@@ -102,9 +114,13 @@ fun ScreenshotViewer(
                             adjust(zoom * factor, (offset - anchor) * factor + anchor + pan)
                         }
                     }
-                    val request = remember(item.key, item.generation) {
-                        ImageRequest.Builder(ctx).data(item.uri).size(2048, 6144)
-                            .placeholderMemoryCacheKey(item.thumbnailKey()).build()
+                    val preview = if (page == initialPage) openingPainter else null
+                    val request = remember(item.key, item.generation, opened, preview) {
+                        if (!opened && preview != null) null else {
+                            val limit = if (opened) 2048 else 480
+                            ImageRequest.Builder(ctx).data(item.uri).size(limit, limit * 3)
+                                .placeholderMemoryCacheKey(item.thumbnailKey()).build()
+                        }
                     }
                     AsyncImage(request, item.name, Modifier.fillMaxSize()
                         .pointerInput(item.key, current, w, h, placing) {
@@ -148,7 +164,7 @@ fun ScreenshotViewer(
                                 translationX = offset.x * open
                                 translationY = offset.y * open
                             }
-                        }, contentScale = ContentScale.Fit)
+                        }, placeholder = preview, fallback = preview, contentScale = ContentScale.Fit)
                     if (current && showTools) {
                         pins.forEachIndexed { i, note ->
                             val x = w / 2 + (note.x - .5f) * iw * fit * zoom + offset.x

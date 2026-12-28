@@ -86,15 +86,19 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 val root = current.root ?: repo.savedRoot()
                 val choosing = pick || root == null
                 val choices = if (choosing) withContext(Dispatchers.IO) { repo.discover() } else emptyList()
-                val items = if (!choosing) withContext(Dispatchers.IO) { repo.list(root) } else current.items
+                val snapshot = if (!choosing) withContext(Dispatchers.IO) {
+                    val items = repo.list(root)
+                    items to items.associateBy(Shot::key)
+                } else null
                 val metadata = if (!choosing && root != loaded) store.load(root) else null
                 ensureActive()
                 if (metadata != null) loaded = root
-                index = items.associateBy { it.key }
+                if (snapshot != null) index = snapshot.second
                 val keys = index.keys
                 data.update {
                     val selected = it.selected.intersect(keys)
-                    it.copy(org = metadata ?: it.org, root = root, picking = choosing, choices = choices, items = items,
+                    it.copy(org = metadata ?: it.org, root = root, picking = choosing, choices = choices,
+                        items = snapshot?.first ?: it.items,
                         selected = selected, loading = false,
                         destinationOpen = it.destinationOpen && selected.isNotEmpty())
                 }
@@ -247,7 +251,12 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun change(transform: (Org) -> Org) {
         val root = current.root ?: return
         if (loaded != root) return
-        val next = transform(current.org).withIdentities(index)
+        val before = current.org
+        val changed = transform(before)
+        if (changed == before) return
+        val next = if (changed.tags === before.tags && changed.notes === before.notes &&
+            changed.trash === before.trash && changed.moves === before.moves) changed
+        else changed.withIdentities(index)
         data.update { it.copy(org = next) }
         store.save(root, next) { notifyUser("Storage error. Your latest changes may not be saved.") }
     }
@@ -288,11 +297,12 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         index[key]?.takeIf { item -> current.org.identities[key]?.matchesSource(item) == true }
     }.take(2000)
 
-    fun applyMoves() {
+    fun applyMoves(keys: List<String>) {
         val root = current.root ?: return
         val moves = current.org.moves
-        val items = queued(moves.keys - current.org.trash)
-        if (items.isEmpty()) return notifyUser("The queued images changed or are unavailable. Clear the queue and select them again.")
+        val items = queued(keys.filter { it in moves && it !in current.org.trash })
+        if (items.isEmpty() || items.size != keys.size)
+            return notifyUser("The queued images changed or are unavailable. Review the queue again.")
         work("Checking destinations…") {
             val plans = withContext(Dispatchers.IO) {
                 items.groupBy { moves.getValue(it.key) }.map { (path, shots) -> repo.plan(root, path, shots) }
