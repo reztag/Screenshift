@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
                     model.authorize { write.launch(IntentSenderRequest.Builder(it).build()) }
                 }
                 s.activity?.let { BusyPanel(it, s.progress) }
+                if (!s.busy) s.trashOutcome?.let { TrashResultDialog(it, model::dismissTrashOutcome) }
                 s.message?.let { message ->
                     AlertDialog(onDismissRequest = model::dismissMessage, text = { Text(message) },
                         confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK") } })

@@ -390,23 +390,20 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             }
         }
         if (!selected && undoMarks.isNotEmpty()) {
-            Snackbar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp)
-                .padding(bottom = if (libraryTitle == null) 80.dp else 0.dp),
-                action = {
-                    Row {
-                        TextButton({
-                            val keys = undoMarks
-                            vm.change { org ->
-                                val restore = priorMoves.filterKeys { it in org.trash && it !in org.moves }
-                                org.copy(trash = org.trash - keys, moves = org.moves + restore)
-                            }
-                            undoMarks = emptySet()
-                        }) { Text("Undo", color = c.inversePrimary) }
-                        TextButton({ undoMarks = emptySet(); reviewTrash() }) {
-                            Text("Review", color = c.inversePrimary)
-                        }
+            TrashMarkedNotice(
+                count = undoMarks.size,
+                undo = {
+                    val keys = undoMarks
+                    vm.change { org ->
+                        val restore = priorMoves.filterKeys { it in org.trash && it !in org.moves }
+                        org.copy(trash = org.trash - keys, moves = org.moves + restore)
                     }
-                }) { Text("${undoMarks.size} marked for trash") }
+                    undoMarks = emptySet()
+                },
+                review = { undoMarks = emptySet(); reviewTrash() },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(bottom = if (libraryTitle == null) 80.dp else 0.dp)
+            )
         }
     }
 

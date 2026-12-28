@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -232,7 +233,7 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
                                 enabled = canAct && s.access == Access.Full,
                                 contentPadding = PaddingValues(6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
-                                Text("Trash ${targets.size}…")
+                                Text("Trash ${targets.size}")
                             }
                         }
                     }
@@ -244,6 +245,70 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
         vm.mark(listOf(shot), false)
         preview = null
     })
+}
+
+@Composable
+internal fun TrashResultDialog(outcome: TrashOutcome, close: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val remaining = outcome.requested - outcome.moved
+    val complete = remaining == 0
+    val title = when {
+        complete -> "Moved to trash"
+        outcome.moved == 0 -> "Move couldn’t be verified"
+        else -> "Some screenshots moved"
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(horizontal = 22.dp).widthIn(max = 380.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHigh) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Emblem(Modifier.size(52.dp)) {
+                    Icon(if (complete) Icons.Rounded.Check else Icons.Rounded.Info, null, Modifier.size(25.dp))
+                }
+                Text(title, style = MaterialTheme.typography.headlineSmall)
+                val detail = if (complete) {
+                    "You can recover ${if (outcome.moved == 1) "this screenshot" else "these screenshots"} from your gallery’s trash."
+                } else {
+                    "${outcome.moved} of ${outcome.requested} confirmed. The rest are still marked in Pending trash."
+                }
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                ActionButton(close, Modifier.fillMaxWidth()) {
+                    Text(if (complete) "Done" else "Back to review")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun TrashMarkedNotice(count: Int, undo: () -> Unit, review: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Surface(modifier.widthIn(max = 420.dp).fillMaxWidth()
+        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        shape = RoundedCornerShape(26.dp), color = c.surfaceContainerHighest, shadowElevation = 6.dp) {
+        Column(Modifier.padding(start = 12.dp, top = 10.dp, end = 10.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Emblem(Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(19.dp))
+                }
+                Text("$count marked for trash", style = MaterialTheme.typography.titleMedium)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(undo, shapes = ButtonDefaults.shapes(
+                    shape = RoundedCornerShape(22.dp, 12.dp, 12.dp, 22.dp), pressedShape = CircleShape)) {
+                    Text("Undo")
+                }
+                Button(review, shapes = ButtonDefaults.shapes(
+                    shape = RoundedCornerShape(12.dp, 22.dp, 22.dp, 12.dp), pressedShape = CircleShape)) {
+                    Text("Review")
+                }
+            }
+        }
+    }
 }
 
 @Composable

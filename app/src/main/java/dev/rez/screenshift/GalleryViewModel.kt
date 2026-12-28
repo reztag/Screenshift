@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.*
 private const val SELECTION_LIMIT = 2000
 internal const val SELECTION_LIMIT_MESSAGE = "Android allows up to 2,000 items per request."
 
+data class TrashOutcome(val moved: Int, val requested: Int)
+
 data class GalleryState(
     val access: Access = Access.Denied,
     val loading: Boolean = true,
@@ -28,6 +30,7 @@ data class GalleryState(
     val filter: String? = null,
     val editing: List<Shot> = emptyList(),
     val trashBatch: List<Shot> = emptyList(),
+    val trashOutcome: TrashOutcome? = null,
     val restoring: Restore? = null,
     val progress: Pair<Int, Int>? = null,
     val message: String? = null,
@@ -172,6 +175,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun clear() = data.update { it.copy(selected = emptySet()) }
     fun dismissMessage() = data.update { it.copy(message = null) }
     fun dismissNotice() = data.update { it.copy(notice = null) }
+    fun dismissTrashOutcome() = data.update { it.copy(trashOutcome = null) }
     fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open && it.selected.isNotEmpty(), plan = null) }
 
     fun prepare(target: String) {
@@ -337,7 +341,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         work("Verifying trash…") {
             val verified = withContext(Dispatchers.IO) { repo.trashed(batch) }
             change { it.copy(trash = it.trash - verified, moves = it.moves - verified) }
-            notifyUser("Verified ${verified.size} of ${batch.size} in Android trash.")
+            data.update { it.copy(trashOutcome = TrashOutcome(verified.size, batch.size)) }
         }
     }
 
