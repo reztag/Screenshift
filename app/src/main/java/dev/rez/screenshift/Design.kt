@@ -19,6 +19,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,7 +40,25 @@ internal val LocalAccentPreview = staticCompositionLocalOf<MutableState<Int?>?> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Hint(label: String, content: @Composable () -> Unit) {
-    TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+    val density = LocalDensity.current
+    val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val position = remember(safe, density) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val gap = with(density) { 8.dp.roundToPx() }
+                val left = safe.getLeft(density, layoutDirection) + gap
+                val right = windowSize.width - safe.getRight(density, layoutDirection) - popupContentSize.width - gap
+                val top = safe.getTop(density) + gap
+                val bottom = windowSize.height - safe.getBottom(density) - popupContentSize.height - gap
+                val x = anchorBounds.center.x - popupContentSize.width / 2
+                val above = anchorBounds.top - gap - popupContentSize.height
+                val y = if (above >= top) above else anchorBounds.bottom + gap
+                return IntOffset(x.coerceIn(left, maxOf(left, right)), y.coerceIn(top, maxOf(top, bottom)))
+            }
+        }
+    }
+    TooltipBox(positionProvider = position,
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState(),
         content = content)
 }

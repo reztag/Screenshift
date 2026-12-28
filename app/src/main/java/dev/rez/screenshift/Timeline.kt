@@ -41,7 +41,10 @@ fun monthIndex(items: List<Shot>): Map<YearMonth?, Int> {
 
 @Composable
 fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, tools: @Composable RowScope.() -> Unit, content: @Composable (Boolean) -> Unit) {
-    val months = remember(items) { monthIndex(items) }
+    var months by remember(items) { mutableStateOf<Map<YearMonth?, Int>>(emptyMap()) }
+    LaunchedEffect(items) {
+        months = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { monthIndex(items) }
+    }
     val years = remember(months) {
         months.entries.filter { it.key != null }.distinctBy { it.key!!.year }
     }
@@ -130,7 +133,7 @@ fun ColumnScope.Timeline(items: List<Shot>, grid: LazyGridState, tools: @Composa
             }
         }
     }
-    if (jump) Panel("Jump to month", { jump = false }) {
+    if (jump && months.isNotEmpty()) Panel("Jump to month", { jump = false }) {
         MonthChooser(months, items.size, top) { index ->
             jump = false
             grid.requestScrollToItem(index)

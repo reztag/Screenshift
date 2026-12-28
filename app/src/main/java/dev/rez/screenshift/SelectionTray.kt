@@ -1,6 +1,12 @@
 package dev.rez.screenshift
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +44,7 @@ internal fun SelectionTray(
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 6.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Surface(Modifier.widthIn(max = 338.dp).fillMaxWidth(.94f),
+        Surface(Modifier.widthIn(max = 620.dp).fillMaxWidth(),
             shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerLowest) {
             val strip = rememberLazyListState()
             val previous = remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -77,13 +83,25 @@ internal fun SelectionPreview(items: List<Shot>, initialPage: Int, keep: ((Shot)
     val item = items.getOrNull(pager.currentPage) ?: return
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    PhotoLayer(close) { progress, dismiss ->
+    val pull = remember { mutableFloatStateOf(0f) }
+    val threshold = with(LocalDensity.current) { 90.dp.toPx() }
+    val slide = animateFloatAsState(pull.floatValue, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Preview pull")
+    PhotoLayer(close, dim = { 1f - (slide.value / threshold).coerceIn(0f, 1f) * .55f }) { progress, dismiss ->
         Surface(Modifier.align(Alignment.Center).widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight(.93f)
-            .padding(horizontal = 12.dp).graphicsLayer {
+            .padding(horizontal = 12.dp)
+            .draggable(rememberDraggableState { dy -> pull.floatValue = (pull.floatValue + dy).coerceAtLeast(0f) },
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (pull.floatValue >= threshold || (pull.floatValue > threshold * .2f && velocity > threshold * 9)) {
+                        dismiss()
+                    } else pull.floatValue = 0f
+                })
+            .graphicsLayer {
                 val t = progress.value.coerceIn(0f, 1f)
-                scaleX = .7f + .3f * t
+                val down = slide.value.coerceAtLeast(0f)
+                scaleX = .7f + .3f * t - .07f * (down / threshold).coerceIn(0f, 1f)
                 scaleY = scaleX
-                translationY = size.height * .24f * (1f - t)
+                translationY = down + size.height * .24f * (1f - t)
                 alpha = t
             },
             shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh) {
@@ -96,9 +114,9 @@ internal fun SelectionPreview(items: List<Shot>, initialPage: Int, keep: ((Shot)
                         if (items.size > 1) Text("${pager.currentPage + 1} of ${items.size}",
                             style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     }
-                    Hint("Close selection preview") {
+                    Hint("Close preview") {
                         FilledTonalIconButton(onClick = dismiss) {
-                            Icon(Icons.Rounded.Close, "Close selection preview")
+                            Icon(Icons.Rounded.Close, "Close preview")
                         }
                     }
                 }

@@ -45,8 +45,10 @@ internal fun LibraryTags(s: GalleryState, vm: GalleryViewModel, query: String, u
     val counts = remember(s.items, s.org.tags) {
         s.items.asSequence().flatMap { s.org.tags[it.key].orEmpty().asSequence() }.groupingBy { it }.eachCount()
     }
-    val matches = remember(known, query) {
-        known.filter { it.contains(tagInput(query), ignoreCase = true) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+    val sorted = remember(known) { known.sortedWith(String.CASE_INSENSITIVE_ORDER) }
+    val matches = remember(sorted, query) {
+        val term = tagInput(query)
+        if (term.isEmpty()) sorted else sorted.filter { it.contains(term, ignoreCase = true) }
     }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,9 +140,12 @@ fun TagEditor(s: GalleryState, vm: GalleryViewModel, items: List<Shot>) {
     val known = remember(s.org.tags, s.org.tagColors, additions) { allTagNames(s.org) + additions }
     val recent = remember(s.org.recent, known) { s.org.recent.filter { it in known }.distinct().take(8) }
     val name = tagInput(query)
-    val matches = remember(known, name, assigned) {
-        known.filter { it.contains(name, ignoreCase = true) }.sortedWith(
+    val ordered = remember(known, assigned) {
+        known.sortedWith(
             compareByDescending<String> { (assigned[it] ?: 0) > 0 }.then(String.CASE_INSENSITIVE_ORDER))
+    }
+    val matches = remember(ordered, name) {
+        if (name.isEmpty()) ordered else ordered.filter { it.contains(name, ignoreCase = true) }
     }
     fun state(tag: String): ToggleableState = when {
         tag in additions -> ToggleableState.On

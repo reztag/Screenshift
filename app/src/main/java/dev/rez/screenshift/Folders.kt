@@ -18,8 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 
 @Composable
 fun FolderPicker(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
@@ -112,7 +110,6 @@ fun Panel(title: String, close: () -> Unit, content: @Composable ColumnScope.() 
 fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
     val root = requireNotNull(s.root)
     var input by rememberSaveable { mutableStateOf("") }
-    var checksum by rememberSaveable { mutableStateOf(false) }
     val folders = remember(s.items, root, s.org.pins, s.org.folders) {
         (s.org.pins + collectionPaths(root, s.items, s.org)).filter(root::allows)
             .distinct().map(root::label)
@@ -123,19 +120,6 @@ fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
     Panel("Move ${s.selected.size} to…", { vm.destinations(false) }) {
         LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (s.selected.size == 1) item {
-                Row(Modifier.fillMaxWidth().toggleable(checksum, role = Role.Switch, onValueChange = { checksum = it })
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Compare SHA-256", style = MaterialTheme.typography.titleMedium)
-                        Text("Check that the image bytes match.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Switch(checksum, null, thumbContent = if (checksum) {{
-                        Icon(Icons.Rounded.Check, null, Modifier.size(16.dp))
-                    }} else null)
-                }
-            }
             item {
                 OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     label = { Text("Find or create a collection") }, singleLine = true,
@@ -143,7 +127,7 @@ fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
             }
             if (name.isNotEmpty() && existing == null) item {
                 if (validName(name)) {
-                    ActionButton({ vm.prepare(root.path + name + "/", checksum) }, Modifier.fillMaxWidth()) {
+                    ActionButton({ vm.prepare(root.path + name + "/") }, Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.Add, null)
                         Text("Use “$name”")
                     }
@@ -153,10 +137,10 @@ fun DestinationPicker(s: GalleryState, vm: GalleryViewModel) {
                     Modifier.padding(6.dp), color = MaterialTheme.colorScheme.error)
             }
             if (name.isEmpty()) item {
-                FolderRow("Unsorted", root.path, highlight = true) { vm.prepare(root.path, checksum) }
+                FolderRow("Unsorted", root.path, highlight = true) { vm.prepare(root.path) }
             }
             itemsIndexed(matches) { index, folder ->
-                FolderRow(folder, if (root.path + folder + "/" in s.org.pins) "Pinned" else root.path + folder + "/", index = index, count = matches.size) { vm.prepare(root.path + folder + "/", checksum) }
+                FolderRow(folder, if (root.path + folder + "/" in s.org.pins) "Pinned" else root.path + folder + "/", index = index, count = matches.size) { vm.prepare(root.path + folder + "/") }
             }
         }
     }

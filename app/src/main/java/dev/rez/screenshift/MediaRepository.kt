@@ -21,7 +21,6 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
-import java.security.MessageDigest
 
 enum class Access { Denied, Selected, Full }
 
@@ -113,14 +112,14 @@ class MediaRepository(private val context: Context) {
         if (it.moveToFirst() && !it.isNull(1) && !it.isNull(2)) it.shot(item.volume) else null
     }
 
-    fun plan(root: Root, target: String, selected: List<Shot>, hash: Boolean): Plan {
+    fun plan(root: Root, target: String, selected: List<Shot>): Plan {
         check(context.access() == Access.Full) { "Allow all photos to check for duplicate filenames." }
         require(root.allows(target))
         val occupied = mutableSetOf<String>()
         query(images(root.volume), arrayOf(C.DISPLAY_NAME), "${C.RELATIVE_PATH} = ?", arrayOf(target)).use {
             while (it.moveToNext()) it.getString(0)?.let(occupied::add)
         }
-        return planMove(root, target, selected, occupied, hash)
+        return planMove(root, target, selected, occupied)
     }
 
     fun permissionRequest(plan: Plan) =
@@ -152,19 +151,6 @@ class MediaRepository(private val context: Context) {
         }
     }
 
-    private fun sha256(item: Shot): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        checkNotNull(resolver.openInputStream(item.uri)).use { stream ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val length = stream.read(buffer)
-                if (length < 0) break
-                digest.update(buffer, 0, length)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
-
     // Revalidate the original snapshot after Android's write prompt. Never retry with a copy.
     internal fun move(plan: Plan, item: Shot): MoveResult {
         require(plan.root.contains(item) && plan.root.allows(plan.target) && item.path != plan.target)
@@ -173,22 +159,14 @@ class MediaRepository(private val context: Context) {
         try {
             check(context.access() == Access.Full) { "Photo access changed." }
             check(item.matchesSource(read(item))) { "The original changed. Select it again." }
-            val beforeHash = if (plan.checksum) sha256(item) else null
             check(!occupied(item, plan.target)) { "This name is already in the destination." }
             val values = ContentValues().apply { put(C.RELATIVE_PATH, plan.target) }
             attempted = true
             val updated = resolver.update(item.uri, values, null, null)
             after = read(item)
             val result = verifyMove(item, plan.target, after)
-            val checksumMatches = if (beforeHash != null && result.moved != null) {
-                beforeHash == sha256(result.moved)
-            } else null
-            val warning = when {
-                checksumMatches == false -> "SHA-256 differs. Check the moved screenshot."
-                updated != 1 -> "Android reported $updated updated rows. Check Gallery."
-                else -> result.warning
-            }
-            return result.copy(warning = warning, checksumMatches = checksumMatches)
+            return if (updated == 1) result else
+                result.copy(warning = "Android reported $updated updated rows. Check Gallery.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

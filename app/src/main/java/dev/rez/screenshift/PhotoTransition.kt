@@ -1,6 +1,5 @@
 package dev.rez.screenshift
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalInspectionMode
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal fun Shot.thumbnailKey() = "thumb:$key:$generation"
@@ -38,7 +36,8 @@ class GridAnchor(private val grid: LazyGridState) {
 }
 
 @Composable
-fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, () -> Unit) -> Unit) {
+fun PhotoLayer(close: () -> Unit, dim: () -> Float = { 1f },
+               content: @Composable BoxScope.(State<Float>, () -> Unit) -> Unit) {
     val inspect = LocalInspectionMode.current
     val progress = remember { mutableFloatStateOf(if (inspect) 1f else 0f) }
     val latestClose by rememberUpdatedState(close)
@@ -66,31 +65,12 @@ fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, (
         }
     }
     LaunchedEffect(Unit) { settle(1f) }
-    PredictiveBackHandler { events ->
-        try {
-            // Android already eases the touch progress. Keep that phase directly finger-driven.
-            var start: Float? = null
-            events.collect { event ->
-                if (!closing) {
-                    if (start == null) {
-                        motion?.cancel()
-                        start = progress.floatValue
-                    }
-                    progress.floatValue = requireNotNull(start) * (1f - .88f * event.progress)
-                }
-            }
-            dismiss()
-        } catch (cancelled: CancellationException) {
-            if (!closing) settle(1f)
-            throw cancelled
-        }
-    }
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope {
+    Box(Modifier.fillMaxSize().backSurface(closing, { progress.floatValue }, dismiss).pointerInput(Unit) { awaitPointerEventScope {
         while (true) awaitPointerEvent()
     } }) {
         Box(Modifier.matchParentSize().graphicsLayer {
             val t = progress.floatValue.coerceIn(0f, 1f)
-            alpha = t * t
+            alpha = t * t * dim().coerceIn(0f, 1f)
         }
             .background(Color.Black))
         content(progress, dismiss)

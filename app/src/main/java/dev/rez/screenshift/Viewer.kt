@@ -162,14 +162,7 @@ fun ScreenshotViewer(
                                     .clip(CircleShape).clickable(onClickLabel = "Read note ${i + 1}") {
                                         draft = NoteDraft(i, note)
                                     }, contentAlignment = Alignment.Center) {
-                                    Surface(shape = CircleShape, shadowElevation = 4.dp,
-                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
-                                        color = MaterialTheme.colorScheme.tertiary) {
-                                        Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp),
-                                            contentAlignment = Alignment.Center) {
-                                            Text((i+1).toString(), style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
+                                    NotePin(i + 1)
                                 }
                             }
                         }
@@ -295,34 +288,94 @@ private fun ViewerIcon(label: String, shape: RoundedCornerShape, click: () -> Un
 
 private data class NoteDraft(val index: Int?, val note: PhotoNote)
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun NotePin(number: Int) {
+    val c = MaterialTheme.colorScheme
+    val shape = MaterialShapes.Cookie9Sided.toShape()
+    Surface(shape = shape, shadowElevation = 3.dp, border = BorderStroke(1.5.dp, c.surface),
+        color = c.tertiary, contentColor = c.onTertiary) {
+        Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp).padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center) {
+            Text(number.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
+        }
+    }
+}
+
+private enum class NoteMode { Read, Edit, Delete }
+
 @Composable
 private fun NoteEditor(entry: NoteDraft, count: Int, dismiss: () -> Unit, save: (String?) -> Unit) {
     var text by androidx.compose.runtime.saveable.rememberSaveable(entry) { mutableStateOf(entry.note.text) }
-    var deleting by remember { mutableStateOf(false) }
+    var mode by androidx.compose.runtime.saveable.rememberSaveable(entry) {
+        mutableStateOf(if (entry.index == null) NoteMode.Edit else NoteMode.Read)
+    }
     val number = (entry.index ?: count) + 1
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    AlertDialog(onDismissRequest = dismiss,
-        title = { Text(if (deleting) "Delete note $number?" else "Note $number") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (deleting) Text(entry.note.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                else {
-                    OutlinedTextField(text, { if (it.length <= 2000) text = it },
-                        Modifier.fillMaxWidth().focusRequester(focus), shape = RoundedCornerShape(18.dp),
-                        placeholder = { Text("Add a note…") }, minLines = 2, maxLines = 6)
-                    if (entry.index == null) LaunchedEffect(Unit) { focus.requestFocus() }
-                    if (entry.index != null) TextButton({ deleting = true }) {
-                        Text("Delete note", color = MaterialTheme.colorScheme.error)
+    val c = MaterialTheme.colorScheme
+    fun cancel() {
+        if (entry.index == null || mode == NoteMode.Read) dismiss()
+        else {
+            text = entry.note.text
+            mode = NoteMode.Read
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = ::cancel,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(horizontal = 22.dp).widthIn(max = 356.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp), color = c.surfaceContainerHigh) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NotePin(number)
+                    if (mode == NoteMode.Read) {
+                        Spacer(Modifier.weight(1f))
+                        Hint("Edit note") {
+                            FilledTonalIconButton({ mode = NoteMode.Edit }) {
+                                Icon(Icons.Rounded.Edit, "Edit note", Modifier.size(19.dp))
+                            }
+                        }
+                        Hint("Delete note") {
+                            IconButton({ mode = NoteMode.Delete }) {
+                                Icon(Icons.Rounded.DeleteOutline, "Delete note", Modifier.size(21.dp), tint = c.error)
+                            }
+                        }
+                    } else {
+                        Text(when {
+                            mode == NoteMode.Delete -> "Delete note?"
+                            entry.index == null -> "Add note"
+                            else -> "Edit note"
+                        }, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                if (mode == NoteMode.Edit) {
+                    TextField(text, { if (it.length <= 2000) text = it },
+                        Modifier.fillMaxWidth().focusRequester(focus), shape = RoundedCornerShape(16.dp),
+                        colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = c.surfaceContainerLowest,
+                            unfocusedContainerColor = c.surfaceContainerLowest),
+                        placeholder = { Text("Write a note…") }, minLines = 1, maxLines = 5)
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                } else {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(entry.note.text, Modifier.fillMaxWidth().heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState()).padding(start = 5.dp, end = 5.dp, bottom = 5.dp),
+                            style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                if (mode != NoteMode.Read) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                        TextButton(::cancel) { Text("Cancel") }
+                        if (mode == NoteMode.Delete) {
+                            Button({ save(null) }, colors = ButtonDefaults.buttonColors(
+                                containerColor = c.errorContainer, contentColor = c.onErrorContainer)) { Text("Delete") }
+                        } else Button({ save(text.trim()) }, enabled = text.isNotBlank()) { Text("Save") }
                     }
                 }
             }
-        },
-        dismissButton = { TextButton({ if (deleting) deleting = false else dismiss() }) { Text("Cancel") } },
-        confirmButton = {
-            Button({ save(if (deleting) null else text.trim()) }, enabled = deleting || text.isNotBlank()) {
-                Text(if (deleting) "Delete" else "Save")
-            }
-        })
+        }
+    }
 }
 
 @Composable

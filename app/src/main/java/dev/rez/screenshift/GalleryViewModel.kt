@@ -170,12 +170,12 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissNotice() = data.update { it.copy(notice = null) }
     fun destinations(open: Boolean) = data.update { it.copy(destinationOpen = open && it.selected.isNotEmpty(), plan = null) }
 
-    fun prepare(target: String, checksum: Boolean) {
+    fun prepare(target: String) {
         val s = current
         val root = s.root ?: return
         work("Checking filenames…") {
             val plan = withContext(Dispatchers.IO) {
-                repo.plan(root, target, s.items.filter { it.key in s.selected }, checksum)
+                repo.plan(root, target, s.items.filter { it.key in s.selected })
             }
             data.update { it.copy(plan = plan, destinationOpen = false) }
         }
@@ -227,7 +227,6 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
             }
             val notice = when {
                 moved.isEmpty() -> null
-                checks.any { it.second.checksumMatches == true } -> "1 screenshot moved. File verified."
                 moved.size == 1 -> "Moved 1 screenshot."
                 else -> "Moved ${moved.size} screenshots."
             }
@@ -280,7 +279,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (images.size > 2000) return notifyUser("Move some images in smaller groups first. Android allows 2,000 per request.")
         work("Checking collection…") {
-            val plan = withContext(Dispatchers.IO) { repo.plan(root, target, images, false) }
+            val plan = withContext(Dispatchers.IO) { repo.plan(root, target, images) }
             data.update { it.copy(plan = plan.copy(renameFrom = path)) }
         }
     }
@@ -296,7 +295,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         if (items.isEmpty()) return notifyUser("The queued images changed or are unavailable. Clear the queue and select them again.")
         work("Checking destinations…") {
             val plans = withContext(Dispatchers.IO) {
-                items.groupBy { moves.getValue(it.key) }.map { (path, shots) -> repo.plan(root, path, shots, false) }
+                items.groupBy { moves.getValue(it.key) }.map { (path, shots) -> repo.plan(root, path, shots) }
             }
             val plan = plans.first().copy(ready = plans.flatMap { it.ready }, conflicts = plans.flatMap { it.conflicts },
                 alreadyHere = plans.sumOf { it.alreadyHere }, destinations = moves)

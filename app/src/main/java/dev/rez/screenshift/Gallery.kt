@@ -56,6 +56,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
@@ -124,22 +128,38 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
         }
         fromDate?.let { localStart(it, false) } to toDate?.let { localStart(it, true) }
     }
-    val visible = remember(s.items, s.org.tags, s.org.notes, folder, query, tags, dateBounds) {
-        val term = query.trim()
+    val filtered = remember(s.items, s.org.tags, folder, tags, dateBounds) {
         val (start, end) = dateBounds
-        if (folder == null && term.isEmpty() && tags.isEmpty() && start == null && end == null) s.items
+        if (folder == null && tags.isEmpty() && start == null && end == null) s.items
         else s.items.filter { shot ->
             val applied = s.org.tags[shot.key].orEmpty()
             (folder == null || shot.path == folder) &&
                 (tags.isEmpty() || applied.containsAll(tags)) &&
                 (start == null || shot.time >= start) &&
-                (end == null || (shot.time > 0 && shot.time < end)) &&
-                (term.isEmpty() || shot.name.contains(term, ignoreCase = true) ||
-                    root.label(shot.path).contains(term, ignoreCase = true) ||
-                    s.org.notes[shot.key].orEmpty().any { it.text.contains(term, ignoreCase = true) } ||
-                    applied.any { it.contains(term.removePrefix("#"), ignoreCase = true) })
+                (end == null || (shot.time > 0 && shot.time < end))
         }
     }
+    val term = query.trim()
+    var results by remember(filtered, s.org.tags, s.org.notes) { mutableStateOf<List<Shot>?>(null) }
+    LaunchedEffect(term, filtered, s.org.tags, s.org.notes) {
+        if (term.isEmpty()) {
+            results = null
+        } else {
+            delay(95)
+            val tagTerm = term.removePrefix("#")
+            results = withContext(Dispatchers.Default) {
+                filtered.filter { shot ->
+                    ensureActive()
+                    shot.name.contains(term, ignoreCase = true) ||
+                    root.label(shot.path).contains(term, ignoreCase = true) ||
+                    s.org.notes[shot.key].orEmpty().any { it.text.contains(term, ignoreCase = true) } ||
+                    s.org.tags[shot.key].orEmpty().any { it.contains(tagTerm, ignoreCase = true) }
+                }
+            }
+            goToTop()
+        }
+    }
+    val visible = if (term.isEmpty()) filtered else results ?: filtered
     val hasSearch = query.isNotBlank() || tags.isNotEmpty() || fromDate != null
     val clearSearch = {
         query = ""
@@ -234,13 +254,13 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     scaleY = scaleX
                 }
             }, transitionSpec = {
-                fadeIn(tween(150, 45)) togetherWith fadeOut(tween(90))
+                (fadeIn(tween(135)) togetherWith fadeOut(tween(80))).using(null)
             }, label = "Search controls") { expanded ->
                 if (expanded) {
                     Column {
                         SearchControls(
                             query = query,
-                            updateQuery = { query = it; goToTop() },
+                            updateQuery = { query = it },
                             openTags = { focus.clearFocus(); tagPicker = true },
                             openDates = { focus.clearFocus(); datePicker = true },
                             tags = tags,
@@ -325,7 +345,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Emblem(Modifier.size(80.dp)) {
                         if (hasSearch) Icon(Icons.Rounded.Search, null, Modifier.size(34.dp))
-                        else Icon(painterResource(R.drawable.folder), null, Modifier.size(34.dp))
+                        else Icon(painterResource(R.drawable.folder), null, Modifier.size(54.dp))
                     }
                     Text(if (hasSearch) "No matching screenshots" else "No screenshots here",
                         Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
@@ -466,7 +486,7 @@ private fun SearchControls(
 ) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value = query, onValueChange = updateQuery, singleLine = true,
-        placeholder = { Text("Files, collections, tags or notes") },
+        placeholder = { Text("Search screenshots", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = {
             if (query.isNotEmpty()) Hint("Clear search") {
@@ -521,8 +541,10 @@ private fun SearchGroupLabel(text: String) {
 private fun GalleryTagPicker(available: List<String>, active: List<String>, close: () -> Unit,
                              toggle: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val tags = remember(available, active, query) {
-        (active + available).distinct().filter { it.contains(query.trim().removePrefix("#"), ignoreCase = true) }
+    val ordered = remember(available, active) { (active + available).distinct() }
+    val tags = remember(ordered, query) {
+        val term = query.trim().removePrefix("#")
+        if (term.isEmpty()) ordered else ordered.filter { it.contains(term, ignoreCase = true) }
     }
     Panel("Filter by tags", close) {
         OutlinedTextField(query, { query = it }, placeholder = { Text("Find a tag") }, singleLine = true,

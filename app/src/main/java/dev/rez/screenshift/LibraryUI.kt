@@ -98,13 +98,16 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
     }
     val byPath = remember(folders) { folders.associateBy { it.path } }
     val pins = s.org.pins.mapNotNull(byPath::get)
-    val matched = remember(folders, root, query, order) {
-        val matches = folders.filter { root.label(it.path).contains(query.trim(), ignoreCase = true) }
+    val ordered = remember(folders, order) {
         when (order) {
-            CollectionOrder.Name -> matches
-            CollectionOrder.Recent -> matches.sortedByDescending { it.activity }
-            CollectionOrder.Count -> matches.sortedByDescending { it.count }
+            CollectionOrder.Name -> folders
+            CollectionOrder.Recent -> folders.sortedByDescending { it.activity }
+            CollectionOrder.Count -> folders.sortedByDescending { it.count }
         }
+    }
+    val matched = remember(ordered, root, query) {
+        val term = query.trim()
+        if (term.isEmpty()) ordered else ordered.filter { root.label(it.path).contains(term, ignoreCase = true) }
     }
     val fullAccess = s.access == Access.Full
     val colors = MaterialTheme.colorScheme
@@ -381,7 +384,7 @@ private fun CollectionCaption(label: String, count: Int, pinned: Boolean, modifi
 private fun CollectionCover(cover: Shot?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.folder), null, tint = colors.tertiary)
+        Icon(painterResource(R.drawable.folder), null, Modifier.fillMaxSize(.68f), tint = colors.tertiary)
         if (cover != null) {
             AsyncImage(cover.uri, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         }

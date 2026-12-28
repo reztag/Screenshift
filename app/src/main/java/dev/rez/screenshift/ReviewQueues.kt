@@ -4,6 +4,7 @@ import android.text.format.Formatter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -66,6 +67,44 @@ fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit) {
                     if (count > 0) Text("$count marked · ${trashEstimate(items, count)}", style = MaterialTheme.typography.bodySmall)
                 }
                 Icon(Icons.Rounded.ArrowForward, null)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConfirmTrash(batch: List<Shot>, cancel: () -> Unit, proceed: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.ui.window.Dialog(onDismissRequest = cancel,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(horizontal = 22.dp).widthIn(max = 380.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(30.dp), color = c.surfaceContainerHigh) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    batch.take(3).forEach { shot ->
+                        AsyncImage(shot.uri, null, Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Crop)
+                    }
+                    if (batch.size > 3) {
+                        Surface(shape = CircleShape, color = c.secondaryContainer) {
+                            Text("+${batch.size - 3}", Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Text("Move ${screenshotCount(batch.size)} to trash?", style = MaterialTheme.typography.headlineSmall)
+                Text("Android will ask you to confirm. You can recover these images from your gallery until the trash is emptied.",
+                    color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(cancel, Modifier.weight(1f).heightIn(min = 50.dp),
+                        contentPadding = PaddingValues(6.dp)) { Text("Cancel") }
+                    Button(proceed, Modifier.weight(1.5f).heightIn(min = 50.dp),
+                        contentPadding = PaddingValues(6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError)) {
+                        Text("Move to trash")
+                    }
+                }
             }
         }
     }

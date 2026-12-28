@@ -62,11 +62,11 @@ val latestFirst = compareByDescending<Shot> { it.time }.thenByDescending { it.id
 
 data class Plan(
     val root: Root, val target: String, val ready: List<Shot>,
-    val conflicts: List<Shot>, val alreadyHere: Int, val checksum: Boolean,
+    val conflicts: List<Shot>, val alreadyHere: Int,
     val destinations: Map<String, String> = emptyMap(), val renameFrom: String? = null
 )
 
-fun planMove(root: Root, target: String, selected: List<Shot>, occupied: Collection<String>, hash: Boolean): Plan {
+fun planMove(root: Root, target: String, selected: List<Shot>, occupied: Collection<String>): Plan {
     require(root.allows(target) && selected.isNotEmpty() && selected.all(root::contains))
     require(selected.distinctBy { it.key }.size == selected.size)
     val moving = selected.filter { it.path != target }
@@ -76,10 +76,10 @@ fun planMove(root: Root, target: String, selected: List<Shot>, occupied: Collect
         val name = it.name.lowercase()
         name in names || counts.getValue(name) > 1
     }
-    return Plan(root, target, ready, conflicts, selected.size - moving.size, hash && selected.size == 1)
+    return Plan(root, target, ready, conflicts, selected.size - moving.size)
 }
 
-internal data class MoveResult(val moved: Shot?, val warning: String? = null, val checksumMatches: Boolean? = null)
+internal data class MoveResult(val moved: Shot?, val warning: String? = null)
 
 internal fun verifyMove(before: Shot, target: String, after: Shot?): MoveResult {
     if (after == null || after.key != before.key) {

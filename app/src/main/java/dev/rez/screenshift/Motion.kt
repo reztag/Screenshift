@@ -15,7 +15,40 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-// The previous screen stays laid out so cancelling back preserves its scroll position.
+// Keep the underlying screen laid out. Only transform the entire foreground surface
+// while the finger is down. The normal close animation starts after commitment.
+@Composable
+internal fun Modifier.backSurface(closing: Boolean, visibility: () -> Float, dismiss: () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val amount = remember { Animatable(0f) }
+    var edge by remember { mutableFloatStateOf(1f) }
+    val restore = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    PredictiveBackHandler { events ->
+        try {
+            events.collect { event ->
+                if (!closing) {
+                    edge = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    amount.snapTo(event.progress.coerceIn(0f, 1f))
+                }
+            }
+            dismiss()
+        } catch (cancelled: CancellationException) {
+            if (!closing) scope.launch { amount.animateTo(0f, restore) }
+            throw cancelled
+        }
+    }
+    return graphicsLayer {
+        // Release the transform as the close animation reaches its final bounds.
+        val p = amount.value.coerceIn(0f, 1f) * visibility().coerceIn(0f, 1f)
+        scaleX = 1f - .14f * p
+        scaleY = scaleX
+        translationX = edge * size.width * .043f * p
+        alpha = 1f - .24f * p
+        clip = p > 0f
+        if (clip) shape = RoundedCornerShape((32f * p).dp)
+    }
+}
+
 @Composable
 fun MotionLayer(close: () -> Unit, content: @Composable (dismiss: () -> Unit) -> Unit) {
     val inspecting = LocalInspectionMode.current
@@ -24,44 +57,22 @@ fun MotionLayer(close: () -> Unit, content: @Composable (dismiss: () -> Unit) ->
     val settle = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val latestClose by rememberUpdatedState(close)
     var closing by remember { mutableStateOf(false) }
-    var edge by remember { mutableFloatStateOf(0f) }
     val dismiss: () -> Unit = {
         if (!closing) {
             closing = true
             scope.launch {
-                amount.animateTo(0f, tween(150, easing = FastOutLinearInEasing))
+                amount.animateTo(0f, tween(165, easing = FastOutLinearInEasing))
                 latestClose()
             }
         }
     }
     LaunchedEffect(Unit) { amount.animateTo(1f, settle) }
-    PredictiveBackHandler { events ->
-        try {
-            events.collect { event ->
-                if (!closing) {
-                    edge = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                    amount.snapTo(1f - event.progress * .88f)
-                }
-            }
-            dismiss()
-        } catch (cancelled: CancellationException) {
-            if (!closing) scope.launch {
-                amount.animateTo(1f, settle)
-                edge = 0f
-            }
-            throw cancelled
-        }
-    }
-    Surface(Modifier.fillMaxSize().graphicsLayer {
+    Surface(Modifier.fillMaxSize().backSurface(closing, { 1f }, dismiss).graphicsLayer {
         val fraction = amount.value.coerceIn(0f, 1f)
-        val retreat = 1f - fraction
-        scaleX = 1f - .17f * retreat
+        scaleX = .94f + .06f * fraction
         scaleY = scaleX
-        translationX = edge * retreat * size.width * .085f
-        translationY = (1f - kotlin.math.abs(edge)) * retreat * 22.dp.toPx()
-        alpha = (fraction * 1.2f).coerceAtMost(1f)
-        clip = retreat > 0f
-        shape = RoundedCornerShape((32f * retreat).dp)
+        translationY = (1f - fraction) * 18.dp.toPx()
+        alpha = fraction
     }.semantics { isTraversalGroup = true }) {
         content(dismiss)
     }

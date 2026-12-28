@@ -115,12 +115,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (s.editing.isNotEmpty()) TagEditor(s, model, s.editing)
                 s.restoring?.let { RestorePanel(it, model) }
-                if (s.trashBatch.isNotEmpty() && !s.awaiting) {
-                    val cancel = { model.trashResult(false) }
-                    AlertDialog(onDismissRequest = cancel, title = { Text("Move to Android trash?") },
-                        text = { Text("${s.trashBatch.size} of ${s.org.trash.size} marked images will go to trash. You can recover them from your gallery until Android empties the trash.") },
-                        dismissButton = { TextButton(cancel) { Text("Cancel") } },
-                        confirmButton = { ActionButton({ model.trash { trash.launch(IntentSenderRequest.Builder(it).build()) } }) { Text("Move to trash") } })
+                if (s.trashBatch.isNotEmpty() && !s.busy) {
+                    ConfirmTrash(s.trashBatch, { model.trashResult(false) }) {
+                        model.trash { trash.launch(IntentSenderRequest.Builder(it).build()) }
+                    }
                 }
                 if (s.destinationOpen && s.root != null) DestinationPicker(s, model)
                 if (s.plan != null && !s.awaiting) ConfirmMove(s.plan!!, { model.destinations(true) }) {

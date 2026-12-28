@@ -27,7 +27,7 @@ class LibraryTest {
             assertFalse(invalid, root.allows(invalid))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            planMove(root, travel, listOf(shot.copy(volume = "card")), emptySet(), false)
+            planMove(root, travel, listOf(shot.copy(volume = "card")), emptySet())
         }
     }
 
@@ -42,18 +42,16 @@ class LibraryTest {
         val occupied = shot.copy(id = 9, name = "old.png")
         val free = shot.copy(id = 10, name = "free.png")
         val here = shot.copy(id = 11, path = travel, name = "here.png")
-        val plan = planMove(root, travel, listOf(shot, duplicate, occupied, free, here), setOf("OLD.PNG"), true)
+        val plan = planMove(root, travel, listOf(shot, duplicate, occupied, free, here), setOf("OLD.PNG"))
         assertEquals(listOf(shot, duplicate, occupied), plan.conflicts)
         assertEquals(listOf(free), plan.ready)
         assertEquals(1, plan.alreadyHere)
-        assertFalse(plan.checksum)
     }
 
     @Test fun movingBackUsesTheSameEntry() {
         val source = shot.copy(path = travel)
-        val plan = planMove(root, root.path, listOf(source), emptySet(), true)
+        val plan = planMove(root, root.path, listOf(source), emptySet())
         assertEquals(listOf(source), plan.ready)
-        assertTrue(plan.checksum)
         assertEquals(shot, verifyMove(source, root.path, shot).moved)
     }
 
