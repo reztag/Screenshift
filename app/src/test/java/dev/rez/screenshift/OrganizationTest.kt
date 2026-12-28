@@ -22,6 +22,19 @@ class OrganizationTest {
         assertEquals(1, result.matched)
     }
 
+    @Test fun notesSurviveOldTabPreferenceAndRepeatedRestoreWithoutTags() {
+        val previous = Json.decodeFromString<Org>("""{"floatingTabs":true,"columns":5}""")
+        val pins = listOf(PhotoNote(.25f, .85f, "Read this"))
+        val annotated = previous.copy(notes = mapOf(a.key to pins)).withIdentities(mapOf(a.key to a))
+        val file = Json.decodeFromString<Archive>(Json.encodeToString(archive(root, annotated)))
+        val target = a.copy(id = 22)
+        val once = restoreArchive(file, root, Org(), listOf(target)).merged
+        val twice = restoreArchive(file, root, once, listOf(target)).merged
+        assertEquals(pins, twice.notes[target.key])
+        assertEquals(5, twice.columns)
+        assertTrue(twice.tags.isEmpty())
+    }
+
     @Test fun ambiguousNamesNeedConsent() {
         val file = archive(root,org)
         val result = restoreArchive(file, root, Org(), listOf(a.copy(id=5,path=trip),a.copy(id=4,path=trip)))

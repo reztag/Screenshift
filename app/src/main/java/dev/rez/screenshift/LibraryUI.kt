@@ -113,7 +113,9 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
-            FilledTonalIconButton({ settings = true }) { Icon(Icons.Rounded.Settings, "Library settings") }
+            Hint("Library settings") {
+                FilledTonalIconButton({ settings = true }) { Icon(Icons.Rounded.Settings, "Library settings") }
+            }
         }
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp)
@@ -148,8 +150,10 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LibrarySearch(query, { query = it }, "Find collections", Modifier.weight(1f))
-                        FilledIconButton({ create = true }, enabled = fullAccess, shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Rounded.Add, "Create collection")
+                        Hint("Create collection") {
+                            FilledIconButton({ create = true }, enabled = fullAccess, shape = RoundedCornerShape(14.dp)) {
+                                Icon(Icons.Rounded.Add, "Create collection")
+                            }
                         }
                     }
                     LazyVerticalGrid(
@@ -255,7 +259,9 @@ private fun CollectionControls(order: CollectionOrder, setOrder: (CollectionOrde
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { LibrarySection("Collections") }
         Box {
-            IconButton({ sortMenu = true }) { Icon(Icons.Rounded.Sort, "Sort collections") }
+            Hint("Sort collections") {
+                IconButton({ sortMenu = true }) { Icon(Icons.Rounded.Sort, "Sort collections") }
+            }
             DropdownMenu(sortMenu, { sortMenu = false }) {
                 CollectionOrder.entries.forEach { choice ->
                     DropdownMenuItem(
@@ -266,9 +272,11 @@ private fun CollectionControls(order: CollectionOrder, setOrder: (CollectionOrde
                 }
             }
         }
-        FilledTonalIconButton(toggleLayout) {
-            if (showGrid) Icon(Icons.Rounded.ViewList, "Switch to collection list")
-            else Icon(Icons.Rounded.GridView, "Switch to collection grid")
+        Hint(if (showGrid) "Switch to list" else "Switch to grid") {
+            FilledTonalIconButton(toggleLayout) {
+                if (showGrid) Icon(Icons.Rounded.ViewList, "Switch to collection list")
+                else Icon(Icons.Rounded.GridView, "Switch to collection grid")
+            }
         }
     }
 }
@@ -279,7 +287,9 @@ internal fun LibrarySearch(value: String, update: (String) -> Unit, hint: String
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = if (value.isNotEmpty()) {{
-            IconButton({ update("") }) { Icon(Icons.Rounded.Close, "Clear search") }
+            Hint("Clear search") {
+                IconButton({ update("") }) { Icon(Icons.Rounded.Close, "Clear search") }
+            }
         }} else null)
 }
 
@@ -304,13 +314,13 @@ private fun CollectionEntry(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = if (grid) RoundedCornerShape(20.dp) else listShape,
-        color = colors.surfaceContainer,
-        border = if (grid) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)) else null
+        shape = if (grid) RoundedCornerShape(26.dp) else listShape,
+        color = if (pinned) colors.secondaryContainer else colors.surfaceContainerHigh
     ) {
         if (grid) {
             Column(openCollection) {
-                CollectionCover(folder.cover, Modifier.fillMaxWidth().aspectRatio(1.5f))
+                CollectionCover(folder.cover, Modifier.fillMaxWidth().padding(5.dp)
+                    .aspectRatio(1.5f).clip(RoundedCornerShape(22.dp, 22.dp, 10.dp, 10.dp)))
                 Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(start = 12.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     CollectionCaption(label, folder.count, pinned, Modifier.weight(1f).padding(vertical = 6.dp), compact = true)
@@ -336,8 +346,10 @@ private fun CollectionActions(label: String, pinned: Boolean, canManage: Boolean
                               rename: () -> Unit, remove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        IconButton({ menu = true }) {
-            Icon(Icons.Rounded.MoreVert, "Options for $label", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Hint("Options for $label") {
+            IconButton({ menu = true }) {
+                Icon(Icons.Rounded.MoreVert, "Options for $label", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text(if (pinned) "Unpin collection" else "Pin collection") }, { menu = false; togglePin() })

@@ -15,7 +15,9 @@ data class Org(
     val columns: Int = 4,
     val hue: Int? = null,
     val black: Boolean = false,
-    val floatingTabs: Boolean = false,
+    // Read snapshots from 0.5.3, including those with the old tabs switch enabled.
+    private val floatingTabs: Boolean = false,
+    val notes: Map<String, List<PhotoNote>> = emptyMap(),
     val tags: Map<String, Set<String>> = emptyMap(),
     val tagColors: Map<String, Int> = emptyMap(),
     val recent: List<String> = emptyList(),
@@ -77,7 +79,7 @@ class OrganizationStore(app: Application) {
 }
 
 fun Org.withIdentities(index: Map<String, Shot>): Org {
-    val needed = tags.keys + trash + moves.keys
+    val needed = tags.keys + notes.keys + trash + moves.keys
     if (needed == identities.keys) return this
     return copy(identities = needed.mapNotNull { key ->
         (identities[key] ?: index[key])?.let { key to it }
@@ -97,16 +99,19 @@ fun Org.renamed(old: String, target: String, root: Root): Org {
 data class Archive(
     val root: Root, val columns: Int, val pins: List<String>, val folders: Set<String>,
     val tagColors: Map<String, Int>, val tagged: List<Tagged>, val version: Int = 1,
-    val hue: Int? = null, val black: Boolean = false, val floatingTabs: Boolean = false
+    val hue: Int? = null, val black: Boolean = false, private val floatingTabs: Boolean = false
 )
 @Serializable
-data class Tagged(val shot: Shot, val labels: Set<String>)
-data class Ambiguous(val labels: Set<String>, val candidates: List<Shot>)
+data class PhotoNote(val x: Float, val y: Float, val text: String)
+@Serializable
+data class Tagged(val shot: Shot, val labels: Set<String>, val notes: List<PhotoNote> = emptyList())
+data class Ambiguous(val labels: Set<String>, val candidates: List<Shot>, val notes: List<PhotoNote>)
 data class Restore(val merged: Org, val choices: List<Ambiguous>, val missing: Int, val matched: Int)
 
 fun archive(root: Root, org: Org) = Archive(root, org.columns, org.pins, org.folders, org.tagColors,
-    org.tags.mapNotNull { (key, labels) -> org.identities[key]?.let { Tagged(it, labels) } },
-    hue = org.hue, black = org.black, floatingTabs = org.floatingTabs)
+    (org.tags.keys + org.notes.keys).mapNotNull { key ->
+        org.identities[key]?.let { Tagged(it, org.tags[key].orEmpty(), org.notes[key].orEmpty()) }
+    }, hue = org.hue, black = org.black)
 
 fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Restore {
     require(file.version == 1 && file.columns in 3..6)
@@ -118,26 +123,29 @@ fun restoreArchive(file: Archive, root: Root, org: Org, items: List<Shot>): Rest
     }
     val byName = items.groupBy { it.name to it.bytes }
     val result = org.tags.toMutableMap()
+    val mergedNotes = org.notes.toMutableMap()
     val uncertain = mutableListOf<Ambiguous>()
     var missing = 0
     var matched = 0
-    for ((source, tags) in file.tagged) {
+    for ((source, tags, notes) in file.tagged) {
+        require(notes.all { it.x in 0f..1f && it.y in 0f..1f && it.text.isNotBlank() && it.text.length <= 2000 })
         val options = byName[source.name to source.bytes].orEmpty()
         val same = options.filter { it.time == source.time && it.path.removePrefix(root.path) ==
             source.path.removePrefix(file.root.path) }
         val match = same.singleOrNull() ?: options.singleOrNull()?.takeIf { it.time > 0 && it.time == source.time }
         when {
             match != null -> {
-                result[match.key] = result[match.key].orEmpty() + tags
+                if (tags.isNotEmpty()) result[match.key] = result[match.key].orEmpty() + tags
+                if (notes.isNotEmpty()) mergedNotes[match.key] = (mergedNotes[match.key].orEmpty() + notes).distinct()
                 matched++
             }
             options.isEmpty() -> missing++
-            else -> uncertain.add(Ambiguous(tags, options))
+            else -> uncertain.add(Ambiguous(tags, options, notes))
         }
     }
     return Restore(org.copy(tags = result, tagColors = file.tagColors + org.tagColors,
         hue = file.hue?.coerceIn(0,359), black = file.black,
-        floatingTabs = file.floatingTabs,
+        notes = mergedNotes,
         columns = file.columns, pins = (file.pins.map(::folder) + org.pins).distinct().take(5),
         folders = org.folders + file.folders.map(::folder)), uncertain, missing, matched)
 }

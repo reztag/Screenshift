@@ -30,8 +30,12 @@ fun FolderPicker(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, setting
         Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Screenshot folder", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold)
-            FilledTonalIconButton({ vm.refresh(true) }) { Icon(Icons.Rounded.Refresh, "Scan again") }
-            if (s.root != null) IconButton(close) { Icon(Icons.Rounded.Close, "Cancel") }
+            Hint("Scan again") {
+                FilledTonalIconButton({ vm.refresh(true) }) { Icon(Icons.Rounded.Refresh, "Scan again") }
+            }
+            if (s.root != null) Hint("Cancel") {
+                IconButton(close) { Icon(Icons.Rounded.Close, "Cancel") }
+            }
         }
         Text("Choose the folder that holds your screenshots. Its subfolders will appear as collections.",
             Modifier.padding(horizontal = 20.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -98,7 +102,6 @@ fun Panel(title: String, close: () -> Unit, content: @Composable ColumnScope.() 
             Row(Modifier.padding(start = 22.dp, end = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close") }
             }
             content()
         }

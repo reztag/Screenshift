@@ -22,7 +22,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -37,7 +42,8 @@ import kotlin.math.min
 fun ScreenshotViewer(
     items: List<Shot>, initialPage: Int, anchor: GridAnchor?, root: Root, tags: Map<String,Set<String>>, marked: Set<String>,
     pageChanged: (String) -> Unit, close: () -> Unit, move: ((Shot) -> Unit)?, editTags: (Shot) -> Unit,
-    mark: (Shot,Boolean) -> Unit
+    mark: (Shot,Boolean) -> Unit,
+    notes: Map<String, List<PhotoNote>>, updateNotes: (Shot, List<PhotoNote>) -> Unit
 ) {
     val pager = rememberPagerState(initialPage) { items.size }
     val shot = items.getOrNull(pager.currentPage) ?: return
@@ -58,12 +64,14 @@ fun ScreenshotViewer(
     DisposableEffect(shot.key) { onDispose { zoomJob?.cancel() } }
     var pull by remember { mutableFloatStateOf(0f) }
     val slide by animateFloatAsState(pull, MaterialTheme.motionScheme.fastSpatialSpec(), label = "Pull down")
-    val top by animateDpAsState(if (controls) 64.dp else 0.dp, tween(190), label = "Viewer header")
-    val bottom by animateDpAsState(if (controls) 76.dp else 0.dp, tween(190), label = "Viewer actions")
+    var placing by remember(shot.key) { mutableStateOf(false) }
+    var draft by remember(shot.key) { mutableStateOf<NoteDraft?>(null) }
+    val pins = notes[shot.key].orEmpty()
+    val showTools = controls && !placing
     PhotoLayer(close) { progress, dismiss ->
         Box(Modifier.fillMaxSize()) {
-            HorizontalPager(pager, Modifier.fillMaxSize().padding(top = top, bottom = bottom)
-                .photoBounds(anchor, shot, progress), userScrollEnabled = zoom == 1f,
+            HorizontalPager(pager, Modifier.fillMaxSize()
+                .photoBounds(anchor, shot, progress), userScrollEnabled = zoom == 1f && !placing,
                 key = { items[it].key }) { page ->
                 val item = items[page]
                 val current = item.key == shot.key
@@ -99,8 +107,18 @@ fun ScreenshotViewer(
                             .placeholderMemoryCacheKey(item.thumbnailKey()).build()
                     }
                     AsyncImage(request, item.name, Modifier.fillMaxSize()
-                        .pointerInput(item.key, current, w, h) {
-                            detectTapGestures(onTap = { controls = !controls }, onDoubleTap = {
+                        .pointerInput(item.key, current, w, h, placing) {
+                            detectTapGestures(onTap = { point ->
+                                if (placing) {
+                                    val local = (point - Offset(w/2, h/2) - offset) / zoom
+                                    val x = .5f + local.x / (iw * fit)
+                                    val y = .5f + local.y / (ih * fit)
+                                    if (x in 0f..1f && y in 0f..1f) {
+                                        draft = NoteDraft(null, PhotoNote(x, y, ""))
+                                        placing = false
+                                    }
+                                } else controls = !controls
+                            }, onDoubleTap = {
                                 zoomJob?.cancel()
                                 val from = zoom
                                 val origin = offset
@@ -131,50 +149,86 @@ fun ScreenshotViewer(
                                 translationY = offset.y * open
                             }
                         }, contentScale = ContentScale.Fit)
+                    if (current && showTools) {
+                        pins.forEachIndexed { i, note ->
+                            val x = w / 2 + (note.x - .5f) * iw * fit * zoom + offset.x
+                            val y = h / 2 + (note.y - .5f) * ih * fit * zoom + offset.y
+                            if (x in 0f..w && y in 0f..h) {
+                                Box(Modifier.offset {
+                                    val r = 24.dp.toPx()
+                                    IntOffset((x - r).coerceIn(0f, (w - 2*r).coerceAtLeast(0f)).roundToInt(),
+                                        (y - r).coerceIn(0f, (h - 2*r).coerceAtLeast(0f)).roundToInt())
+                                }.size(48.dp).graphicsLayer { alpha = ((progress.value - .8f) * 5).coerceIn(0f, 1f) }
+                                    .clip(CircleShape).clickable(onClickLabel = "Read note ${i + 1}") {
+                                        draft = NoteDraft(i, note)
+                                    }, contentAlignment = Alignment.Center) {
+                                    Surface(shape = CircleShape, shadowElevation = 4.dp,
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+                                        color = MaterialTheme.colorScheme.tertiary) {
+                                        Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp),
+                                            contentAlignment = Alignment.Center) {
+                                            Text((i+1).toString(), style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            val chrome = Modifier.graphicsLayer { alpha = ((progress.value - .55f) / .45f).coerceIn(0f, 1f) }
-            androidx.compose.animation.AnimatedVisibility(controls, chrome.align(Alignment.TopCenter),
+            val chrome = Modifier.graphicsLayer { alpha = ((progress.value - .72f) / .28f).coerceIn(0f, 1f) }
+            androidx.compose.animation.AnimatedVisibility(showTools, chrome.align(Alignment.TopCenter),
                 enter = fadeIn() + slideInVertically { -it / 3 },
                 exit = fadeOut(tween(120)) + slideOutVertically { -it / 3 }) {
-                Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
+                Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+                    Color.Black.copy(.92f), Color.Black.copy(.7f), Color.Transparent)))
+                    .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 30.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilledTonalIconButton(dismiss, shape = CircleShape) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to gallery")
+                    Hint("Back to gallery") {
+                        FilledTonalIconButton(dismiss, shape = CircleShape) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to gallery")
+                        }
                     }
                     Surface({ details = true }, Modifier.weight(1f).semantics { contentDescription = "Image details" },
-                        color = Color.Transparent, shape = RoundedCornerShape(16.dp)) {
+                        color = Color.Transparent, contentColor = Color.White, shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f, fill = false)) {
                                 Text(date(shot.time, "d MMM yyyy"), style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(date(shot.time, "HH:mm") + "  ·  ${pager.currentPage + 1} / ${items.size}",
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(.86f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(20.dp))
                         }
                     }
-                    FilledTonalIconButton({
-                        val view = Intent(Intent.ACTION_VIEW).setDataAndType(shot.uri, "image/*")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        ctx.startActivity(Intent.createChooser(view, "Open in"))
-                    }, shape = RoundedCornerShape(18.dp, 6.dp, 6.dp, 18.dp)) {
-                        Icon(painterResource(R.drawable.open_in), "Open in another gallery")
-                    }
-                    FilledTonalIconButton({
-                        val share = Intent(Intent.ACTION_SEND).setType("image/*")
-                            .putExtra(Intent.EXTRA_STREAM, shot.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        ctx.startActivity(Intent.createChooser(share, "Share screenshot"))
-                    }, shape = RoundedCornerShape(6.dp, 18.dp, 18.dp, 6.dp)) {
-                        Icon(painterResource(R.drawable.send_photo), "Share screenshot")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ViewerIcon("Add note", RoundedCornerShape(24.dp, 6.dp, 6.dp, 24.dp), { placing = true }) {
+                            Icon(Icons.Rounded.AddComment, "Add note", Modifier.size(21.dp))
+                        }
+                        ViewerIcon("Open in another gallery", RoundedCornerShape(6.dp), {
+                            val view = Intent(Intent.ACTION_VIEW).setDataAndType(shot.uri, "image/*")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            ctx.startActivity(Intent.createChooser(view, "Open in"))
+                        }) {
+                            Icon(painterResource(R.drawable.open_in), "Open in another gallery")
+                        }
+                        ViewerIcon("Share screenshot", RoundedCornerShape(6.dp, 24.dp, 24.dp, 6.dp), {
+                            val share = Intent(Intent.ACTION_SEND).setType("image/*")
+                                .putExtra(Intent.EXTRA_STREAM, shot.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            ctx.startActivity(Intent.createChooser(share, "Share screenshot"))
+                        }) {
+                            Icon(painterResource(R.drawable.send_photo), "Share screenshot")
+                        }
                     }
                 }
             }
-            androidx.compose.animation.AnimatedVisibility(controls, chrome.align(Alignment.BottomCenter),
+            androidx.compose.animation.AnimatedVisibility(showTools, chrome.align(Alignment.BottomCenter),
                 enter = fadeIn() + slideInVertically { it / 4 },
                 exit = fadeOut(tween(120)) + slideOutVertically { it / 4 }) {
-                Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+                    Color.Transparent, Color.Black.copy(.73f)))).padding(top = 26.dp, bottom = 12.dp),
+                    contentAlignment = Alignment.Center) {
                     val pending = shot.key in marked
                     SelectionTools(
                         move = move?.let { action -> { action(shot) } },
@@ -185,8 +239,44 @@ fun ScreenshotViewer(
                 }
             }
         }
+        var cancelProgress by remember { mutableFloatStateOf(0f) }
+        androidx.activity.compose.PredictiveBackHandler(placing) { events ->
+            try {
+                events.collect { cancelProgress = it.progress }
+                placing = false
+            } finally {
+                cancelProgress = 0f
+            }
+        }
+        if (placing) {
+            // Keep the entire image available for placement, including the area behind the hint.
+            Box(Modifier.align(Alignment.TopCenter).padding(10.dp).graphicsLayer {
+                alpha = 1f - cancelProgress
+                translationY = -size.height * cancelProgress
+            }) {
+                Text("Tap to pin a note · Back to cancel",
+                    Modifier.background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        draft?.let { entry ->
+            NoteEditor(entry, pins.size, { draft = null }) { text ->
+                val updated = pins.toMutableList()
+                when {
+                    text == null && entry.index != null -> updated.removeAt(entry.index)
+                    text != null && entry.index != null -> updated[entry.index] = entry.note.copy(text = text)
+                    text != null -> updated.add(entry.note.copy(text = text))
+                }
+                updateNotes(shot, updated)
+                draft = null
+            }
+        }
         if (details) Panel("Image details", { details = false }) {
-            ImageDetails(shot, root, tags[shot.key].orEmpty()) {
+            ImageDetails(shot, root, tags[shot.key].orEmpty(), pins, { index ->
+                details = false
+                draft = NoteDraft(index, pins[index])
+            }) {
                 details = false
                 editTags(shot)
             }
@@ -195,7 +285,49 @@ fun ScreenshotViewer(
 }
 
 @Composable
-private fun ImageDetails(shot: Shot, root: Root, labels: Set<String>, editTags: () -> Unit) {
+private fun ViewerIcon(label: String, shape: RoundedCornerShape, click: () -> Unit, icon: @Composable () -> Unit) {
+    Hint(label) {
+        Surface(click, Modifier.size(48.dp), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Box(contentAlignment = Alignment.Center) { icon() }
+        }
+    }
+}
+
+private data class NoteDraft(val index: Int?, val note: PhotoNote)
+
+@Composable
+private fun NoteEditor(entry: NoteDraft, count: Int, dismiss: () -> Unit, save: (String?) -> Unit) {
+    var text by androidx.compose.runtime.saveable.rememberSaveable(entry) { mutableStateOf(entry.note.text) }
+    var deleting by remember { mutableStateOf(false) }
+    val number = (entry.index ?: count) + 1
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(if (deleting) "Delete note $number?" else "Note $number") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (deleting) Text(entry.note.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                else {
+                    OutlinedTextField(text, { if (it.length <= 2000) text = it },
+                        Modifier.fillMaxWidth().focusRequester(focus), shape = RoundedCornerShape(18.dp),
+                        placeholder = { Text("Add a note…") }, minLines = 2, maxLines = 6)
+                    if (entry.index == null) LaunchedEffect(Unit) { focus.requestFocus() }
+                    if (entry.index != null) TextButton({ deleting = true }) {
+                        Text("Delete note", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton({ if (deleting) deleting = false else dismiss() }) { Text("Cancel") } },
+        confirmButton = {
+            Button({ save(if (deleting) null else text.trim()) }, enabled = deleting || text.isNotBlank()) {
+                Text(if (deleting) "Delete" else "Save")
+            }
+        })
+}
+
+@Composable
+private fun ImageDetails(shot: Shot, root: Root, labels: Set<String>, notes: List<PhotoNote>,
+                         readNote: (Int) -> Unit, editTags: () -> Unit) {
     val ctx = LocalContext.current
     val c = MaterialTheme.colorScheme
     val dimensions = if ((shot.width ?: 0) > 0 && (shot.height ?: 0) > 0)
@@ -209,6 +341,17 @@ private fun ImageDetails(shot: Shot, root: Root, labels: Set<String>, editTags: 
                 if (shot.time > 0) {
                     val source = if ((shot.taken ?: 0) > 0) "Captured" else "Modified"
                     Text("$source at ${date(shot.time, "HH:mm:ss")}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        if (notes.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            notes.forEachIndexed { index, note ->
+                Surface({ readNote(index) }, shape = groupCorners(index, notes.size),
+                    color = c.tertiaryContainer) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("${index + 1}", style = MaterialTheme.typography.titleMedium)
+                        Text(note.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -251,12 +394,14 @@ private fun FileDetail(label: String, value: String, index: Int) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = c.primary)
                 Text(value, style = MaterialTheme.typography.bodyMedium)
             }
-            IconButton({
-                ctx.getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
-                if (android.os.Build.VERSION.SDK_INT < 33)
-                    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Rounded.ContentCopy, if (index == 0) "Copy file name" else "Copy folder path", tint = c.primary) }
+            Hint(if (index == 0) "Copy file name" else "Copy folder path") {
+                IconButton({
+                    ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+                    if (android.os.Build.VERSION.SDK_INT < 33)
+                        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Icon(Icons.Rounded.ContentCopy, if (index == 0) "Copy file name" else "Copy folder path", tint = c.primary) }
+            }
         }
     }
 }

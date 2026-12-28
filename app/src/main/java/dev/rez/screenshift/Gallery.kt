@@ -1,6 +1,7 @@
 package dev.rez.screenshift
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -15,9 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,8 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -48,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -66,18 +63,22 @@ fun date(ms: Long, pattern: String = "d MMM yyyy, HH:mm:ss"): String =
     if (ms <= 0L) "Unknown date" else DateTimeFormatter.ofPattern(pattern)
         .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
 
-private const val FIRST_DENSITY = 3
-private const val LAST_DENSITY = 6
+internal const val FIRST_DENSITY = 3
+internal const val LAST_DENSITY = 6
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
-            restoreViewer: String? = null, openViewer: (List<Shot>, Int, GridAnchor) -> Unit = { _, _, _ -> }) {
+            restoreViewer: String? = null, libraryTitle: String? = null, up: () -> Unit = {},
+            openViewer: (List<Shot>, Int, GridAnchor) -> Unit = { _, _, _ -> }) {
     val root = requireNotNull(s.root)
-    val selectedItems = remember(s.items, s.selected) { s.items.filter { it.key in s.selected } }
+    val byKey = remember(s.items) { s.items.associateBy(Shot::key) }
+    val selectedItems = remember(byKey, s.selected) { s.selected.mapNotNull(byKey::get) }
     val selected = selectedItems.isNotEmpty()
     val allMarked = selected && selectedItems.all { it.key in s.org.trash }
     val allowMove = s.access == Access.Full
+    var previewKey by remember(root) { mutableStateOf<String?>(null) }
+    val previewPage = previewKey?.let { key -> selectedItems.indexOfFirst { it.key == key } } ?: -1
     var menu by remember { mutableStateOf(false) }
     var densityMenu by remember { mutableStateOf(false) }
     var folder by rememberSaveable(root) { mutableStateOf<String?>(null) }
@@ -123,7 +124,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
         }
         fromDate?.let { localStart(it, false) } to toDate?.let { localStart(it, true) }
     }
-    val visible = remember(s.items, s.org.tags, folder, query, tags, dateBounds) {
+    val visible = remember(s.items, s.org.tags, s.org.notes, folder, query, tags, dateBounds) {
         val term = query.trim()
         val (start, end) = dateBounds
         if (folder == null && term.isEmpty() && tags.isEmpty() && start == null && end == null) s.items
@@ -135,6 +136,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 (end == null || (shot.time > 0 && shot.time < end)) &&
                 (term.isEmpty() || shot.name.contains(term, ignoreCase = true) ||
                     root.label(shot.path).contains(term, ignoreCase = true) ||
+                    s.org.notes[shot.key].orEmpty().any { it.text.contains(term, ignoreCase = true) } ||
                     applied.any { it.contains(term.removePrefix("#"), ignoreCase = true) })
         }
     }
@@ -154,18 +156,6 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     LaunchedEffect(s.org.columns) {
         columns = s.org.columns.coerceIn(FIRST_DENSITY, LAST_DENSITY)
     }
-    LaunchedEffect(s.filter) {
-        val requested = s.filter ?: return@LaunchedEffect
-        clearSearch()
-        if (requested.startsWith("#")) {
-            folder = null
-            tags = arrayListOf(requested.removePrefix("#"))
-            searchOpen = true
-        } else {
-            folder = requested
-        }
-        vm.consumeFilter()
-    }
     LaunchedEffect(restoreViewer, visible) {
         if (restoreViewer != null) {
             val page = visible.indexOfFirst { it.key == restoreViewer }
@@ -175,19 +165,19 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
     val retreat = remember { Animatable(0f) }
     val returnSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val backScope = rememberCoroutineScope()
-    PredictiveBackHandler(selected || searchOpen || folder != null) { events ->
+    PredictiveBackHandler(previewPage < 0 && (selected || searchOpen || folder != null)) { events ->
         try {
             events.collect { retreat.snapTo(it.progress) }
         } catch (cancelled: CancellationException) {
             backScope.launch { retreat.animateTo(0f, returnSpec) }
             throw cancelled
         }
-        retreat.snapTo(0f)
         when {
             selected -> vm.clear()
             searchOpen -> { clearSearch(); searchOpen = false }
             else -> openFolder(null)
         }
+        retreat.snapTo(0f)
     }
 
     val c = MaterialTheme.colorScheme
@@ -198,20 +188,31 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(if (selected) "${selectedItems.size} selected" else "Screenshift",
-                    Modifier.weight(1f), style = if (selected) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall, maxLines = 1,
+                if (!selected && libraryTitle != null) Hint("Back to Library") {
+                    FilledTonalIconButton(up) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Library") }
+                }
+                Text(if (selected) "${selectedItems.size} selected" else libraryTitle ?: "Screenshift",
+                    Modifier.weight(1f), style = when {
+                        selected -> MaterialTheme.typography.headlineLarge
+                        libraryTitle != null -> MaterialTheme.typography.headlineSmall
+                        else -> MaterialTheme.typography.displaySmall
+                    }, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 if (selected) {
                     FilledTonalButton(vm::clear) { Text("Clear") }
                 } else {
-                    FilledIconButton({ searchOpen = !searchOpen; if (!searchOpen) clearSearch() },
-                        shape = RoundedCornerShape(if (searchOpen) 14.dp else 25.dp)) {
-                        Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                            if (searchOpen) "Close search" else "Search screenshots")
+                    Hint(if (searchOpen) "Close search" else "Search screenshots") {
+                        FilledIconButton({ searchOpen = !searchOpen; if (!searchOpen) clearSearch() },
+                            shape = RoundedCornerShape(if (searchOpen) 14.dp else 25.dp)) {
+                            Icon(if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                if (searchOpen) "Close search" else "Search screenshots")
+                        }
                     }
                     Box {
-                        IconButton({ menu = true }) {
-                            Icon(Icons.Rounded.MoreVert, "Gallery options")
+                        Hint("Gallery options") {
+                            IconButton({ menu = true }) {
+                                Icon(Icons.Rounded.MoreVert, "Gallery options")
+                            }
                         }
                         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(22.dp)) {
                             DropdownMenuItem({ Text("Change screenshot folder") }, { menu = false; vm.refresh(true) },
@@ -227,8 +228,9 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             if (s.access == Access.Selected) LimitedAccess(ask, settings)
             AnimatedContent(searchOpen, Modifier.graphicsLayer {
                 if (!selected && searchOpen) {
-                    alpha = 1f - .45f * retreat.value
-                    scaleX = 1f - .04f * retreat.value
+                    alpha = 1f - .85f * retreat.value
+                    scaleX = 1f - .12f * retreat.value
+                    translationY = -size.height * .2f * retreat.value
                     scaleY = scaleX
                 }
             }, transitionSpec = {
@@ -250,7 +252,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                             },
                             clearDates = { fromDate = null; toDate = null; goToTop() },
                             tagMatches = matchingTags,
-                            folderMatches = matchingFolders,
+                            folderMatches = if (libraryTitle == null) matchingFolders else emptyList(),
                             root = root,
                             folderCounts = counts,
                             tagCounts = tagCounts,
@@ -271,7 +273,9 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             }
             val tools: @Composable RowScope.() -> Unit = {
                 Box(Modifier.weight(1f).padding(start = 6.dp), contentAlignment = Alignment.CenterEnd) {
-                    Surface(onClick = { pickingFolder = true },
+                    if (libraryTitle != null) {
+                        Text(visible.size.toString(), color = c.primary, style = MaterialTheme.typography.labelLarge)
+                    } else Surface(onClick = { pickingFolder = true },
                         modifier = Modifier.graphicsLayer {
                             if (!selected && !searchOpen) alpha = 1f - .55f * retreat.value
                         },
@@ -285,8 +289,10 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                         }
                     }
                 }
-                IconButton({ densityMenu = true }) {
-                    GridGlyph()
+                Hint("Grid columns") {
+                    IconButton({ densityMenu = true }) {
+                        GridGlyph()
+                    }
                 }
             }
             if (densityMenu) DensityPicker(columns, { densityMenu = false }) { n ->
@@ -325,6 +331,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                         Modifier.padding(12.dp), style = MaterialTheme.typography.titleLarge)
                     if (hasSearch) TextButton(clearSearch) { Text("Reset search") }
                     if (folder != null) TextButton({ openFolder(null) }) { Text("See all screenshots") }
+                    else if (!hasSearch && libraryTitle != null) TextButton(up) { Text("Back to Library") }
                     else if (!hasSearch) TextButton({ vm.refresh(true) }) { Text("Choose folder") }
                 }
             } else if (visible.isNotEmpty()) {
@@ -333,38 +340,9 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 Timeline(visible, grid, tools) { dragging ->
                     LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize()
                         .onGloballyPositioned { anchor.origin = it.positionInRoot() }
-                        .pointerInput(root) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                var value = latestColumns
-                                var factor = 1f
-                                var pinched = false
-                                var changed = false
-                                do {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val pointers = event.changes.count { it.pressed }
-                                    if (pointers >= 2) {
-                                        pinched = true
-                                        factor *= event.calculateZoom()
-                                        val next = when {
-                                            factor > 1.20f -> (value - 1).coerceAtLeast(FIRST_DENSITY)
-                                            factor < 0.83f -> (value + 1).coerceAtMost(LAST_DENSITY)
-                                            else -> value
-                                        }
-                                        if (next != value) {
-                                            value = next
-                                            columns = next
-                                            changed = true
-                                            factor = 1f
-                                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        }
-                                    }
-                                    if (pinched) event.changes.forEach { it.consume() }
-                                } while (event.changes.any { it.pressed })
-                                if (changed) vm.columns(value)
-                            }
-                        }, state = grid,
-                        contentPadding = PaddingValues(bottom = if (selected) 78.dp else 98.dp),
+                        .galleryGestures(grid, visible, vm, haptic, { latestColumns }, { columns = it }),
+                        state = grid,
+                        contentPadding = PaddingValues(bottom = if (selected || libraryTitle != null) 0.dp else 98.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -386,22 +364,30 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     }
                 }
             }
+            AnimatedVisibility(visible = selected, modifier = Modifier.fillMaxWidth().graphicsLayer {
+                    translationY = size.height * retreat.value * .88f
+                    alpha = 1f - retreat.value * .88f
+                },
+                enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+                exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
+            ) {
+                SelectionTray(
+                    items = selectedItems,
+                    preview = { previewKey = it.key },
+                    remove = vm::deselect,
+                    move = if (allowMove) ({ vm.destinations(true) }) else null,
+                    tag = { vm.editTags(selectedItems) },
+                    mark = { vm.mark(selectedItems, !allMarked) },
+                    marked = allMarked
+                )
+            }
         }
-        AnimatedVisibility(visible = selected, modifier = Modifier.align(Alignment.BottomCenter)
-            .padding(horizontal = 6.dp, vertical = 12.dp).graphicsLayer {
-                translationY = size.height * retreat.value * .5f
-                alpha = 1f - retreat.value * .6f
-            },
-            enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
-            exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
-        ) {
-            SelectionTools(
-                move = if (allowMove) ({ vm.destinations(true) }) else null,
-                tag = { vm.editTags(selectedItems) },
-                mark = { vm.mark(selectedItems, !allMarked) },
-                marked = allMarked
-            )
-        }
+    }
+
+    if (previewPage >= 0) {
+        SelectionPreview(selectedItems, previewPage) { previewKey = null }
+    } else if (previewKey != null) {
+        LaunchedEffect(previewKey) { previewKey = null }
     }
 
     if (tagPicker) {
@@ -429,9 +415,15 @@ private fun Thumbnail(item: Shot, checked: Boolean, marked: Boolean, dragging: B
     val c = MaterialTheme.colorScheme
     val inset by animateDpAsState(if (checked) 6.dp else 0.dp,
         MaterialTheme.motionScheme.fastSpatialSpec(), label = "Thumbnail inset")
-    Box(modifier.aspectRatio(1f).semantics { this.selected = checked }
+    Box(modifier.aspectRatio(1f).semantics {
+        this.selected = checked
+        onLongClick(if (checked) "Deselect screenshot" else "Select screenshot") {
+            select()
+            true
+        }
+    }
         .background(if (checked) c.primaryContainer else c.surfaceContainerHigh)
-        .combinedClickable(onClick = open, onLongClick = select, onLongClickLabel = "Select screenshot")) {
+        .clickable(onClick = open)) {
         val context = LocalContext.current
         val thumbnail = remember(item.key, item.generation, dragging) {
             if (dragging) coil3.request.ImageRequest.Builder(context).data(item.uri).size(112,112).build()
@@ -474,11 +466,13 @@ private fun SearchControls(
 ) {
     val focus = LocalFocusManager.current
     OutlinedTextField(value = query, onValueChange = updateQuery, singleLine = true,
-        placeholder = { Text("Filename, collection or tag") },
+        placeholder = { Text("Files, collections, tags or notes") },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = {
-            if (query.isNotEmpty()) IconButton({ updateQuery("") }) {
-                Icon(Icons.Rounded.Close, "Clear query")
+            if (query.isNotEmpty()) Hint("Clear search") {
+                IconButton({ updateQuery("") }) {
+                    Icon(Icons.Rounded.Close, "Clear query")
+                }
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -487,8 +481,7 @@ private fun SearchControls(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically, contentPadding = PaddingValues(horizontal = 16.dp)) {
         item {
-            AssistChip(onClick = openTags, label = { Text("Tags") },
-                leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)) })
+            ChoicePill("Tags", openTags, leading = { Icon(Icons.Rounded.Sell, null, Modifier.size(17.dp)) })
         }
         item {
             val range = dateStart?.let { start ->
@@ -496,16 +489,12 @@ private fun SearchControls(
                     "${date(start, "d MMM yy")} – ${date(end, "d MMM yy")}"
                 } ?: date(start, "d MMM yyyy")
             }
-            InputChip(selected = range != null, onClick = if (range == null) openDates else clearDates,
-                label = { Text(range ?: "Date range") },
-                leadingIcon = { Icon(Icons.Rounded.DateRange, null, Modifier.size(16.dp)) },
-                trailingIcon = if (range == null) null else {
-                    { Icon(Icons.Rounded.Close, "Clear date range", Modifier.size(16.dp)) }
-                })
+            ChoicePill(range ?: "Date range", if (range == null) openDates else clearDates,
+                selected = range != null, removable = range != null,
+                leading = { Icon(Icons.Rounded.DateRange, null, Modifier.size(17.dp)) })
         }
         items(tags, key = { "tag:$it" }) {
-            InputChip(selected = true, onClick = { removeTag(it) }, label = { Text("#$it") },
-                trailingIcon = { Icon(Icons.Rounded.Close, "Remove $it filter", Modifier.size(16.dp)) })
+            ChoicePill("#$it", { removeTag(it) }, selected = true, removable = true)
         }
     }
     if (folderMatches.isNotEmpty() || tagMatches.isNotEmpty()) {
@@ -513,11 +502,11 @@ private fun SearchControls(
             contentPadding = PaddingValues(horizontal = 16.dp)) {
             if (folderMatches.isNotEmpty()) item { SearchGroupLabel("Collections") }
             items(folderMatches, key = { "collection:$it" }) {
-                SuggestionChip({ chooseFolder(it) }, { Text("${root.label(it)} · ${folderCounts[it] ?: 0}") })
+                ChoicePill("${root.label(it)} · ${folderCounts[it] ?: 0}", { chooseFolder(it) })
             }
             if (tagMatches.isNotEmpty()) item { SearchGroupLabel("Tags") }
             items(tagMatches, key = { "match:$it" }) {
-                SuggestionChip({ chooseTag(it) }, { Text("#$it · ${tagCounts[it] ?: 0}") })
+                ChoicePill("#$it · ${tagCounts[it] ?: 0}", { chooseTag(it) })
             }
         }
     }

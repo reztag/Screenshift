@@ -40,7 +40,7 @@ fun MotionLayer(close: () -> Unit, content: @Composable (dismiss: () -> Unit) ->
             events.collect { event ->
                 if (!closing) {
                     edge = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                    amount.snapTo(1f - event.progress * .62f)
+                    amount.snapTo(1f - event.progress * .88f)
                 }
             }
             dismiss()
@@ -55,11 +55,11 @@ fun MotionLayer(close: () -> Unit, content: @Composable (dismiss: () -> Unit) ->
     Surface(Modifier.fillMaxSize().graphicsLayer {
         val fraction = amount.value.coerceIn(0f, 1f)
         val retreat = 1f - fraction
-        scaleX = 1f - .105f * retreat
+        scaleX = 1f - .17f * retreat
         scaleY = scaleX
-        translationX = edge * retreat * size.width * .04f
+        translationX = edge * retreat * size.width * .085f
         translationY = (1f - kotlin.math.abs(edge)) * retreat * 22.dp.toPx()
-        alpha = (fraction * 1.65f).coerceAtMost(1f)
+        alpha = (fraction * 1.2f).coerceAtMost(1f)
         clip = retreat > 0f
         shape = RoundedCornerShape((32f * retreat).dp)
     }.semantics { isTraversalGroup = true }) {

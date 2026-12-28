@@ -48,8 +48,11 @@ fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, (
     fun settle(target: Float) {
         motion?.cancel()
         motion = scope.launch {
-            val spec = if (target == 0f) tween<Float>(215, easing = LinearOutSlowInEasing)
-                else tween(255, easing = FastOutSlowInEasing)
+            val spec = when {
+                target == 0f -> tween<Float>(100 + (135 * progress.floatValue).toInt(), easing = LinearOutSlowInEasing)
+                progress.floatValue > 0f -> spring(dampingRatio = .91f, stiffness = 540f)
+                else -> tween(255, easing = FastOutSlowInEasing)
+            }
             animate(progress.floatValue, target, animationSpec = spec) { value, _ ->
                 progress.floatValue = value
             }
@@ -73,7 +76,7 @@ fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, (
                         motion?.cancel()
                         start = progress.floatValue
                     }
-                    progress.floatValue = requireNotNull(start) * (1f - .42f * event.progress)
+                    progress.floatValue = requireNotNull(start) * (1f - .88f * event.progress)
                 }
             }
             dismiss()
@@ -85,7 +88,10 @@ fun PhotoLayer(close: () -> Unit, content: @Composable BoxScope.(State<Float>, (
     Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope {
         while (true) awaitPointerEvent()
     } }) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = progress.floatValue.coerceIn(0f, 1f) }
+        Box(Modifier.matchParentSize().graphicsLayer {
+            val t = progress.floatValue.coerceIn(0f, 1f)
+            alpha = t * t
+        }
             .background(Color.Black))
         content(progress, dismiss)
     }
@@ -122,7 +128,7 @@ fun Modifier.photoBounds(anchor: GridAnchor?, shot: Shot, progress: State<Float>
             translationX = (tile.center.x - size.width / 2) * remaining
             translationY = (tile.center.y - size.height / 2) * remaining
         } else {
-            scaleX = 1f - .08f * remaining
+            scaleX = 1f - .24f * remaining
             scaleY = scaleX
             translationX = 0f
             translationY = 0f

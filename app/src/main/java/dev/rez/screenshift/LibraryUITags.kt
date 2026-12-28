@@ -51,7 +51,9 @@ internal fun LibraryTags(s: GalleryState, vm: GalleryViewModel, query: String, u
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LibrarySearch(query, updateQuery, "Find tags", Modifier.weight(1f))
-        FilledIconButton({ create = true }, enabled = canManage) { Icon(Icons.Rounded.Add, "Create tag") }
+        Hint("Create tag") {
+            FilledIconButton({ create = true }, enabled = canManage) { Icon(Icons.Rounded.Add, "Create tag") }
+        }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = libraryScrollPadding,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -75,7 +77,9 @@ internal fun LibraryTags(s: GalleryState, vm: GalleryViewModel, query: String, u
                         }
                     }
                     if (canManage) Box(Modifier.padding(end = 4.dp)) {
-                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for $name") }
+                        Hint("Options for $name") {
+                            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for $name") }
+                        }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Edit name and color") }, { menu = false; edit = name })
                             DropdownMenuItem({ Text("Delete tag") }, { menu = false; remove = name })
@@ -173,15 +177,13 @@ fun TagEditor(s: GalleryState, vm: GalleryViewModel, items: List<Shot>) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(recent, key = { it }) { tag ->
                             val check = state(tag)
-                            FilterChip(check == ToggleableState.On, { toggle(tag) }, label = {
-                                Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }, leadingIcon = {
+                            ChoicePill(tag, { toggle(tag) }, selected = check == ToggleableState.On, leading = {
                                 when (check) {
                                     ToggleableState.On -> Icon(Icons.Rounded.Check, "On all selected screenshots", Modifier.size(16.dp))
                                     ToggleableState.Indeterminate -> TagDot(s.org.tagColors[tag] ?: 0, "On some selected screenshots")
                                     ToggleableState.Off -> TagDot(s.org.tagColors[tag] ?: 0)
                                 }
-                            }, modifier = Modifier.widthIn(max = 210.dp))
+                            })
                         }
                     }
                 }
@@ -203,8 +205,10 @@ fun TagEditor(s: GalleryState, vm: GalleryViewModel, items: List<Shot>) {
                             TagDot(s.org.tagColors[tag] ?: 0)
                         }
                         if (check == ToggleableState.Indeterminate) {
-                            IconButton({ removals = removals + tag }) {
-                                Icon(Icons.Rounded.Close, "Remove $tag from all selected screenshots")
+                            Hint("Remove tag from selection") {
+                                IconButton({ removals = removals + tag }) {
+                                    Icon(Icons.Rounded.Close, "Remove $tag from all selected screenshots")
+                                }
                             }
                         }
                     }

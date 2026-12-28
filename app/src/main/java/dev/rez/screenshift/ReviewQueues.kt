@@ -1,6 +1,14 @@
 package dev.rez.screenshift
 
 import android.text.format.Formatter
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,58 +73,129 @@ fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit) {
 
 @Composable
 fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
-    val marked = remember(s.items, s.org.trash) { s.items.filter { it.key in s.org.trash } }
-    val estimate = trashEstimate(marked, s.org.trash.size)
-
     val c = MaterialTheme.colorScheme
+    val marked = remember(s.items, s.org.trash, s.org.identities) {
+        s.items.filter { it.key in s.org.trash && s.org.identities[it.key]?.matchesSource(it) == true }
+    }
+    val available = remember(marked) { marked.mapTo(linkedSetOf(), Shot::key) }
+    val missing = s.org.trash - available
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    val selected = picked.intersect(available)
+    var preview by remember { mutableStateOf<String?>(null) }
+    val page = preview?.let { key -> marked.indexOfFirst { it.key == key } } ?: -1
+    val batch = remember(marked, selected) { marked.filter { it.key in selected } }
+    val canAct = !s.busy && !s.loading
+    LaunchedEffect(available) { picked = picked.intersect(available) }
     Column(Modifier.fillMaxSize()) {
-        ReviewTopBar("Pending trash", close)
-        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp)) {
-            Text("${s.org.trash.size} marked · $estimate", style = MaterialTheme.typography.titleLarge)
-            if (s.org.trash.isNotEmpty()) {
-                Text("Estimated recoverable storage", color = c.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Hint("Back to Organize") {
+                FilledTonalIconButton(close) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Organize")
+                }
             }
+            Text("Pending trash", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
         }
-        if (marked.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Emblem(Modifier.size(72.dp)) { Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(34.dp)) }
-                Text(if (s.org.trash.isEmpty()) "Nothing marked" else "Marked screenshots aren’t accessible",
-                    Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+        if (s.org.trash.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Emblem(Modifier.size(84.dp)) { Icon(Icons.Rounded.Done, null, Modifier.size(38.dp)) }
+                Text("Nothing pending", Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineSmall)
+                Text("Screenshots you mark for trash will appear here.", Modifier.padding(vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                FilledTonalButton(close) { Text("Back to Organize") }
             }
         } else {
-            LazyVerticalGrid(GridCells.Adaptive(108.dp), Modifier.fillMaxWidth().weight(1f),
+            LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(marked, key = { it.key }) { shot ->
-                    Surface(shape = RoundedCornerShape(16.dp), color = c.surfaceContainerHigh) {
-                        Box(Modifier.aspectRatio(1f)) {
-                            AsyncImage(shot.uri, shot.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            FilledTonalIconButton({ vm.mark(listOf(shot), false) }, enabled = !s.busy,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)) {
-                                Icon(Icons.Rounded.Remove, "Unmark ${shot.name}")
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(shape = RoundedCornerShape(26.dp), color = c.secondaryContainer) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("${marked.size} ready · ${trashEstimate(marked, marked.size)}",
+                                style = MaterialTheme.typography.titleLarge)
+                            Text(if (s.access != Access.Full) "Allow full photo access to move images to Android trash."
+                                else "These are still in your gallery. Tap a screenshot to preview it or use the circles to select.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (missing.isNotEmpty() && !s.loading) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Surface(shape = RoundedCornerShape(18.dp), color = c.surfaceContainerHigh) {
+                        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${missing.size} changed or unavailable", Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium)
+                            TextButton({ vm.change { it.copy(trash = it.trash - missing) } }, enabled = canAct) {
+                                Text("Clear marks")
+                            }
+                        }
+                    }
+                }
+                if (marked.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (selected.isEmpty()) screenshotCount(marked.size) else "${selected.size} selected",
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        val full = selected.size == minOf(2000, available.size)
+                        TextButton({ picked = if (full) emptySet() else available.take(2000).toSet() }) {
+                            Text(if (full) "Clear" else if (available.size > 2000) "Select first 2,000" else "Select all")
+                        }
+                    }
+                }
+                items(marked, key = Shot::key) { shot ->
+                    val checked = shot.key in selected
+                    val inset by animateDpAsState(if (checked) 5.dp else 0.dp,
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Trash selection")
+                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(c.primaryContainer)) {
+                        Surface({ preview = shot.key }, Modifier.fillMaxSize().padding(inset.coerceAtLeast(0.dp)),
+                            shape = RoundedCornerShape(15.dp), color = c.surfaceContainerHigh) {
+                            AsyncImage(shot.uri, "Preview ${shot.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            Hint(if (checked) "Deselect" else "Select") {
+                                IconToggleButton(checked, { add ->
+                                    if (!add) picked = selected - shot.key
+                                    else if (selected.size < 2000) picked = selected + shot.key
+                                    else vm.notifyUser(SELECTION_LIMIT_MESSAGE)
+                                }) {
+                                    Surface(Modifier.size(28.dp), shape = CircleShape,
+                                        color = if (checked) c.primary else c.surfaceContainerLowest.copy(.85f),
+                                        border = BorderStroke(1.5.dp, if (checked) c.primary else c.onSurface)) {
+                                        if (checked) Icon(Icons.Rounded.Check, "Deselect", Modifier.padding(4.dp))
+                                        else Spacer(Modifier.semantics { contentDescription = "Select" })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (marked.isNotEmpty()) {
+                Surface(shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = c.surfaceContainer) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (selected.isEmpty()) "Select screenshots to keep or move to trash."
+                            else "${trashEstimate(batch, batch.size)} selected · Keep clears the mark.",
+                            style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilledTonalButton({ vm.mark(batch, false); picked = emptySet() },
+                                Modifier.weight(1f).heightIn(min = 52.dp), enabled = canAct && batch.isNotEmpty(),
+                                contentPadding = PaddingValues(6.dp)) { Text("Keep") }
+                            Button({ vm.confirmTrash(selected) }, Modifier.weight(1.6f).heightIn(min = 52.dp),
+                                enabled = batch.isNotEmpty() && canAct && s.access == Access.Full,
+                                contentPadding = PaddingValues(6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
+                                Text("Move to trash")
                             }
                         }
                     }
                 }
             }
         }
-        if (s.org.trash.isNotEmpty()) {
-            Surface(color = c.surfaceContainer, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton({ vm.change { it.copy(trash = emptySet()) } }, enabled = !s.busy) { Text("Clear marks") }
-                    Button({ vm.confirmTrash() }, Modifier.weight(1f), enabled = marked.isNotEmpty() && !s.busy && s.access == Access.Full,
-                        colors = ButtonDefaults.buttonColors(containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
-                        Icon(Icons.Rounded.DeleteOutline, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Move to trash")
-                    }
-                }
-            }
-        }
     }
+    if (page >= 0) SelectionPreview(marked, page, close = { preview = null }, keep = { shot ->
+        vm.mark(listOf(shot), false)
+        preview = null
+    })
 }
 
 @Composable
@@ -142,8 +221,10 @@ fun PendingMoves(s: GalleryState, root: Root, vm: GalleryViewModel, close: () ->
                             Text(shot.name, style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton({ vm.change { it.copy(moves = it.moves - shot.key) } }, enabled = !s.busy) {
-                            Icon(Icons.Rounded.Remove, "Cancel move for ${shot.name}")
+                        Hint("Cancel move") {
+                            IconButton({ vm.change { it.copy(moves = it.moves - shot.key) } }, enabled = !s.busy) {
+                                Icon(Icons.Rounded.Remove, "Cancel move for ${shot.name}")
+                            }
                         }
                     }
                 }

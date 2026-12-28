@@ -31,6 +31,34 @@ private val citron = Color(0xffdef591)
 
 internal val LocalAccentPreview = staticCompositionLocalOf<MutableState<Int?>?> { null }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Hint(label: String, content: @Composable () -> Unit) {
+    TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState(),
+        content = content)
+}
+
+@Composable
+internal fun ChoicePill(text: String, onClick: () -> Unit, selected: Boolean = false,
+    enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, removable: Boolean = false) {
+    val c = MaterialTheme.colorScheme
+    val fill by androidx.compose.animation.animateColorAsState(
+        if (selected) c.primary else c.surfaceContainerHighest, MaterialTheme.motionScheme.fastEffectsSpec())
+    val ink by androidx.compose.animation.animateColorAsState(
+        if (selected) c.onPrimary else c.onSurface, MaterialTheme.motionScheme.fastEffectsSpec())
+    Surface(selected = selected, onClick = onClick, enabled = enabled, shape = CircleShape,
+        color = fill, contentColor = ink, modifier = Modifier.widthIn(max = 240.dp)) {
+        Row(Modifier.heightIn(min = 38.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            leading?.invoke()
+            Text(text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (removable) Icon(Icons.Rounded.Close, "Remove filter", Modifier.size(16.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ScreenshiftTheme(

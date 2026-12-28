@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit = {}) {
+fun Organize(s: GalleryState, vm: GalleryViewModel, openTrash: () -> Unit = {}, random: (List<Shot>) -> Unit = {}) {
     val root = s.root ?: return
     val review = s.org.review
     val mode = review.mode
@@ -47,7 +47,6 @@ fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit
         (review.cursor until review.queue.size).firstOrNull { review.queue[it] in pool }
     }
     val item = index?.let { pool[review.queue[it]] }
-    var trash by rememberSaveable(root) { mutableStateOf(false) }
     var moves by rememberSaveable(root) { mutableStateOf(false) }
     var destination by rememberSaveable(item?.key) { mutableStateOf(false) }
     var replace by rememberSaveable(root) { mutableStateOf<ReviewMode?>(null) }
@@ -66,13 +65,13 @@ fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.coveredByOverlay(review.active || trash)) {
+        Box(Modifier.coveredByOverlay(review.active)) {
             ReviewHome(s, unsorted, item != null, random,
                 { vm.change { it.copy(review = it.review.copy(active = true)) } },
-                restart, { moves = true }, { trash = true })
+                restart, { moves = true }, openTrash)
         }
         if (review.active) MotionLayer(closeReview) { dismiss ->
-            Box(Modifier.coveredByOverlay(trash)) {
+            Box {
                 if (item != null) {
                     val currentIndex = requireNotNull(index)
                     val choose: (String?, Boolean) -> Unit = { target, mark ->
@@ -99,7 +98,7 @@ fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit
                         file = { choose(it, false) },
                         tags = { vm.editTags(listOf(item)) },
                         showMoves = { moves = true },
-                        showTrash = { trash = true }
+                        showTrash = openTrash
                     )
                     if (destination) ReviewDestination(s, root, item, { destination = false }) {
                         destination = false
@@ -108,8 +107,10 @@ fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         ReviewTopBar(mode?.title ?: "Review", dismiss) {
-                            FilledTonalIconButton({ undoReview(vm) }, enabled = review.undo != null && !s.busy) {
-                                Icon(Icons.Rounded.Undo, "Undo last decision")
+                            Hint("Undo last decision") {
+                                FilledTonalIconButton({ undoReview(vm) }, enabled = review.undo != null && !s.busy) {
+                                    Icon(Icons.Rounded.Undo, "Undo last decision")
+                                }
                             }
                         }
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -120,14 +121,11 @@ fun Organize(s: GalleryState, vm: GalleryViewModel, random: (List<Shot>) -> Unit
                             if (!s.loading && unsorted.isNotEmpty()) {
                                 ActionButton({ restart(ReviewMode.Shuffle) }) { Text("Shuffle again") }
                             }
-                            ReviewQueues(s, { moves = true }, { trash = true })
+                            ReviewQueues(s, { moves = true }, openTrash)
                         }
                     }
                 }
             }
-        }
-        if (trash) MotionLayer({ trash = false }) { dismiss ->
-            Box(Modifier.padding(bottom = if (review.active) 0.dp else 88.dp)) { PendingTrash(s, vm, dismiss) }
         }
     }
 
@@ -311,7 +309,9 @@ private fun ShuffleDeck(pool: List<Shot>, order: ReviewMode) {
 fun ReviewTopBar(title: String, close: () -> Unit, end: @Composable RowScope.() -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close") }
+        Hint("Close") {
+            FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close") }
+        }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         end()
@@ -342,18 +342,24 @@ private fun ActiveReview(
             Column {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close review") }
+                    Hint("Close review") {
+                        FilledTonalIconButton(close) { Icon(Icons.Rounded.Close, "Close review") }
+                    }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                         Text("${index + 1} of ${pass.queue.size}", style = MaterialTheme.typography.titleMedium)
                         val compact = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
                         Text(date(item.time, if (compact) "d MMM yyyy" else "d MMM yyyy  ·  HH:mm"), color = c.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1)
                     }
-                    IconButton(undo, enabled = pass.undo != null && !s.busy) {
-                        Icon(Icons.Rounded.Undo, "Undo last decision")
+                    Hint("Undo last decision") {
+                        IconButton(undo, enabled = pass.undo != null && !s.busy) {
+                            Icon(Icons.Rounded.Undo, "Undo last decision")
+                        }
                     }
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Pending changes") }
+                        Hint("Pending changes") {
+                            IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Pending changes") }
+                        }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Queued moves (${s.org.moves.size})") },
                                 { menu = false; showMoves() }, enabled = s.org.moves.isNotEmpty())
@@ -374,9 +380,8 @@ private fun ActiveReview(
                     contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     items(pins) { path ->
-                        SuggestionChip({ file(path) }, enabled = !s.busy,
-                            icon = { Icon(painterResource(R.drawable.folder), null, Modifier.size(17.dp)) },
-                            label = { Text(root.label(path), maxLines = 1) })
+                        ChoicePill(root.label(path), { file(path) }, enabled = !s.busy,
+                            leading = { Icon(painterResource(R.drawable.folder), null, Modifier.size(17.dp)) })
                     }
                 }
                 Row(Modifier.fillMaxWidth().height(84.dp).padding(horizontal = 10.dp),

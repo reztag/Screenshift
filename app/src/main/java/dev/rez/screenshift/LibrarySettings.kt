@@ -2,6 +2,7 @@ package dev.rez.screenshift
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import kotlin.math.roundToInt
 
 @Composable
@@ -35,6 +37,7 @@ internal fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () ->
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String,
                           close: () -> Unit, modifier: Modifier = Modifier) {
@@ -71,11 +74,6 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
                 preview?.value = null
             }
         }
-        item {
-            SettingToggle("Floating tabs", Icons.Rounded.Tab, s.org.floatingTabs, 2) { enabled ->
-                vm.change { it.copy(floatingTabs = enabled) }
-            }
-        }
         item { SettingsHeading("Gallery") }
         item {
             Surface(shape = groupCorners(0, 2), color = c.surfaceContainerHigh) {
@@ -85,17 +83,26 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
                         .selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (count in 3..6) {
                             val selected = s.org.columns == count
+                            val motion = MaterialTheme.motionScheme
+                            val emphasis by animateFloatAsState(if (selected) 1f else 0f,
+                                motion.fastSpatialSpec(), label = "Grid choice shape")
                             val tint by animateColorAsState(if (selected) c.primary else c.surfaceContainerLow,
-                                MaterialTheme.motionScheme.fastEffectsSpec(), label = "Grid choice")
-                            val start = if (count == 3 || selected) 26.dp else 7.dp
-                            val end = if (count == 6 || selected) 26.dp else 7.dp
-                            Box(Modifier.weight(1f).height(48.dp)
+                                motion.fastEffectsSpec(), label = "Grid choice fill")
+                            val ink by animateColorAsState(if (selected) c.onPrimary else c.onSurface,
+                                motion.fastEffectsSpec(), label = "Grid choice text")
+                            val corner = lerp(7.dp, 24.dp, emphasis.coerceIn(0f, 1f))
+                            val start = if (count == 3) 24.dp else corner
+                            val end = if (count == 6) 24.dp else corner
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(start, end, end, start)).background(tint)
-                                .selectable(selected, role = Role.RadioButton, onClick = { vm.columns(count) })
-                                .semantics { contentDescription = "$count columns" },
+                                .selectable(selected, role = Role.RadioButton, onClick = {
+                                    if (!selected) vm.columns(count)
+                                })
+                                .semantics { contentDescription = "$count columns" }
+                                .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center) {
-                                Text(count.toString(), style = MaterialTheme.typography.titleMedium,
-                                    color = if (selected) c.onPrimary else c.onSurface)
+                                Text(count.toString(), Modifier.clearAndSetSemantics {},
+                                    style = MaterialTheme.typography.titleMedium, color = ink)
                             }
                         }
                     }
@@ -108,7 +115,7 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
         }
         item { SettingsHeading("Backup & restore") }
         item {
-            SettingLink("Back up library", "Save tags, pins, collections and settings",
+            SettingLink("Back up library", "Save tags, notes, pins, collections and settings",
                 Icons.Rounded.FileUpload, 0) { close(); vm.backup() }
         }
         item {
@@ -133,7 +140,7 @@ private fun SettingsHeading(label: String, first: Boolean = false) {
 @Composable
 private fun SettingToggle(title: String, icon: ImageVector, enabled: Boolean, index: Int,
                           extra: @Composable () -> Unit = {}, toggle: (Boolean) -> Unit) {
-    Surface(shape = groupCorners(index, 3), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = groupCorners(index, 2), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             SettingsLine(icon, title, modifier = Modifier.toggleable(enabled, role = Role.Switch, onValueChange = toggle)) {
                 Switch(enabled, onCheckedChange = null, thumbContent = if (enabled) {{

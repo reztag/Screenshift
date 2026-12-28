@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+private const val SELECTION_LIMIT = 2000
+internal const val SELECTION_LIMIT_MESSAGE = "Android allows up to 2,000 items per request."
+
 data class GalleryState(
     val access: Access = Access.Denied,
     val loading: Boolean = true,
@@ -22,7 +25,6 @@ data class GalleryState(
     val awaiting: Boolean = false,
     val activity: String? = null,
     val org: Org = Org(),
-    val navigate: String? = null,
     val filter: String? = null,
     val editing: List<Shot> = emptyList(),
     val trashBatch: List<Shot> = emptyList(),
@@ -136,10 +138,31 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         data.update {
             when {
                 shot.key in it.selected -> it.copy(selected = it.selected - shot.key)
-                it.selected.size >= 2000 -> it.copy(message = "Android allows up to 2,000 items per request.")
+                it.selected.size >= SELECTION_LIMIT -> it.copy(message = SELECTION_LIMIT_MESSAGE)
                 else -> it.copy(selected = it.selected + shot.key)
             }
         }
+    }
+
+    fun deselect(shot: Shot) = data.update { it.copy(selected = it.selected - shot.key) }
+
+    fun selectRange(original: Set<String>, items: List<Shot>, range: IntProgression, adding: Boolean): Boolean {
+        val next = original.filterTo(linkedSetOf()) { it in index }
+        var limited = false
+        for (i in range) {
+            val key = items[i].key
+            if (!adding) {
+                if (next.remove(key) && next.isEmpty()) break
+            } else if (key in index && key !in next) {
+                if (next.size >= SELECTION_LIMIT) {
+                    limited = true
+                    break
+                }
+                next.add(key)
+            }
+        }
+        data.update { it.copy(selected = next) }
+        return limited
     }
 
     fun clear() = data.update { it.copy(selected = emptySet()) }
@@ -236,9 +259,8 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         if (items.isNotEmpty() && current.access != Access.Full) return notifyUser("Allow all photos to edit tags.")
         data.update { it.copy(editing = items) }
     }
-    fun browse(filter: String) = data.update { it.copy(filter = filter, navigate = "Gallery") }
+    fun browse(filter: String) = data.update { it.copy(filter = filter) }
     fun consumeFilter() = data.update { it.copy(filter = null) }
-    fun navigated() = data.update { it.copy(navigate = null) }
 
     fun mark(items: List<Shot>, marked: Boolean) {
         val keys = items.mapTo(hashSetOf()) { it.key }
@@ -282,8 +304,9 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun confirmTrash() {
-        val batch = queued(current.org.trash)
+    fun confirmTrash(keys: Set<String>) {
+        val batch = queued(keys.intersect(current.org.trash))
+        if (batch.size != keys.size) return notifyUser("Some screenshots changed. Review the selection again.")
         if (batch.isEmpty() || current.access != Access.Full)
             return notifyUser("Check full photo access. Changed or unavailable files must be selected again.")
         data.update { it.copy(trashBatch = batch) }
@@ -319,7 +342,7 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 checkNotNull(getApplication<Application>().contentResolver.openOutputStream(uri, "wt"))
                     .bufferedWriter().use { it.write(Json.encodeToString(archive(root, org))) }
             }
-            notifyUser("Saved tags, folders, pins and grid size. The backup contains no image files.")
+            notifyUser("Saved tags, notes, folders, pins and settings. The backup contains no image files.")
         }
     }
 

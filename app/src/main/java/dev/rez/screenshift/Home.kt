@@ -5,83 +5,186 @@ import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import coil3.compose.AsyncImage
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor?)
 
+private fun tabEmphasis(index: Int, position: Float) = (1f - abs(index - position)).coerceAtLeast(0f)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun FloatingTabs(tabs: List<String>, route: String, gliding: Boolean, open: (String) -> Unit) {
+private fun FloatingTabs(tabs: List<String>, route: String, open: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     val active = tabs.indexOf(route).coerceAtLeast(0)
+    val latestActive by rememberUpdatedState(active)
+    val latestOpen by rememberUpdatedState(open)
+    val haptic = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
     val motion = MaterialTheme.motionScheme
-    val position by animateFloatAsState(active.toFloat(), motion.fastSpatialSpec(), label = "Tab slide")
-    val stretch by animateFloatAsState(if (gliding) 1.05f else 1f, motion.fastSpatialSpec(), label = "Tab press")
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.primaryContainer).padding(6.dp)) {
-        val unit = maxWidth / 4
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((unit.toPx() * position).toInt(), 0) }
-            .width(unit * 2).fillMaxHeight().graphicsLayer { scaleX = stretch }
-            .background(c.primary, CircleShape))
-        Row(Modifier.fillMaxSize().selectableGroup()) {
-            tabs.forEachIndexed { index, name ->
-                val selected = index == active
-                val weight by animateFloatAsState(if (selected) 2f else 1f, motion.fastSpatialSpec(), label = "Tab width")
-                val ink by animateColorAsState(if (selected) c.onPrimary else c.onPrimaryContainer,
-                    motion.fastEffectsSpec(), label = "Tab ink")
-                Row(Modifier.weight(weight).fillMaxHeight().clip(CircleShape)
-                    .selectable(selected, role = Role.Tab, onClick = { if (!selected) open(name) })
-                    .semantics { contentDescription = name },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(when (index) {
+    val settle = motion.fastSpatialSpec<Float>()
+    var position by remember { mutableFloatStateOf(active.toFloat()) }
+    var gliding by remember { mutableStateOf(false) }
+    LaunchedEffect(active, gliding) {
+        if (!gliding) {
+            animate(position, active.toFloat(), animationSpec = settle) { value, _ ->
+                if (!gliding) position = value.coerceIn(0f, tabs.lastIndex.toFloat())
+            }
+        }
+    }
+    val stretch by animateFloatAsState(if (gliding) 1.04f else 1f, settle, label = "Tab press")
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val height = maxOf(60.dp, with(density) { labelStyle.lineHeight.toDp() } + 20.dp)
+    val slots = tabs.size + 1
+    Surface(Modifier.widthIn(max = 338.dp).fillMaxWidth(.94f).height(height),
+        shape = CircleShape, color = c.primaryContainer, shadowElevation = 8.dp) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp).pointerInput(tabs, rtl, haptic) {
+            var grabbed = 0f
+            var last = 0
+            fun slotAt(x: Float): Float {
+                val fromStart = if (rtl) size.width - x else x
+                return fromStart / size.width * slots
+            }
+            try {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        val pressedSlot = slotAt(it.x)
+                        var right = 0f
+                        last = tabs.indices.firstOrNull { index ->
+                            right += 1f + tabEmphasis(index, position)
+                            pressedSlot < right
+                        } ?: tabs.lastIndex
+                        gliding = true
+                        if (last != latestActive) {
+                            position = last.toFloat()
+                            latestOpen(tabs[last])
+                        }
+                        grabbed = position - pressedSlot
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDragCancel = { gliding = false },
+                    onDragEnd = { gliding = false }
+                ) { change, _ ->
+                    change.consume()
+                    position = (slotAt(change.position.x) + grabbed).coerceIn(0f, tabs.lastIndex.toFloat())
+                    // Give each boundary a small dead zone so a resting thumb cannot flip tabs.
+                    val bias = if (position >= last) .42f else .58f
+                    val target = (position + bias).toInt().coerceIn(tabs.indices)
+                    if (target != last) {
+                        last = target
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        latestOpen(tabs[target])
+                    }
+                }
+            } finally {
+                gliding = false
+            }
+        }) {
+            val unit = maxWidth / slots
+            val iconWithLabel = unit * 2 >= 132.dp && density.fontScale <= 1.2f
+            val labelWidth = with(density) {
+                val reserved = if (iconWithLabel) 45.dp else 14.dp
+                (unit * 2 - reserved).roundToPx().coerceAtLeast(0)
+            }
+            Box(Modifier.offset { IntOffset((unit.toPx() * position).roundToInt(), 0) }
+                .width(unit * 2).fillMaxHeight().graphicsLayer { scaleX = stretch }
+                .background(c.primary, CircleShape))
+            Row(Modifier.fillMaxSize().selectableGroup()) {
+                var start = 0f
+                tabs.forEachIndexed { index, name ->
+                    val selected = index == active
+                    val emphasis = tabEmphasis(index, position)
+                    val weight = 1f + emphasis
+                    val center = start + weight / 2
+                    start += weight
+                    val pillDepth = minOf(center - position, position + 2f - center)
+                    val ink = lerp(c.onPrimaryContainer, c.onPrimary, ((pillDepth + .08f) / .16f).coerceIn(0f, 1f))
+                    val labelVisibility by animateFloatAsState(if (selected || gliding) 1f else 0f,
+                        motion.fastEffectsSpec(), label = "Tab label visibility")
+                    val reveal = ((emphasis - .35f) / .65f).coerceIn(0f, 1f) * labelVisibility
+                    val icon = when (index) {
                         0 -> Icons.Rounded.PhotoLibrary
                         1 -> Icons.Rounded.Shuffle
                         else -> Icons.Rounded.Folder
-                    }, null, tint = ink)
-                    AnimatedVisibility(selected, enter = fadeIn() + expandHorizontally(),
-                        exit = fadeOut() + shrinkHorizontally()) {
-                        Text(name, Modifier.padding(start = 7.dp), color = ink, maxLines = 1,
-                            style = MaterialTheme.typography.labelLarge, softWrap = false)
                     }
+                    FloatingTabLabel(name, icon, ink, reveal, labelWidth, iconWithLabel,
+                        Modifier.weight(weight).fillMaxHeight().clip(CircleShape)
+                            .selectable(selected, role = Role.Tab, onClick = { if (!selected) open(name) })
+                            .semantics { contentDescription = name })
                 }
             }
         }
     }
 }
 
+@Composable
+private fun FloatingTabLabel(name: String, icon: ImageVector, ink: Color, reveal: Float,
+                             labelWidth: Int, iconWithLabel: Boolean, modifier: Modifier) {
+    Layout(
+        content = {
+            Icon(icon, null, Modifier.size(24.dp).graphicsLayer {
+                alpha = if (iconWithLabel) 1f else 1f - reveal
+            }, tint = ink)
+            Text(name, Modifier.graphicsLayer { alpha = reveal }.clearAndSetSemantics {},
+                color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge)
+        },
+        modifier = modifier
+    ) { measurables, bounds ->
+        val glyph = measurables[0].measure(Constraints(maxWidth = bounds.maxWidth, maxHeight = bounds.maxHeight))
+        // Keep the label at its final measured width while the pill and icon move.
+        val label = measurables[1].measure(Constraints(maxWidth = labelWidth, maxHeight = bounds.maxHeight))
+        val width = bounds.maxWidth
+        val height = bounds.maxHeight
+        layout(width, height) {
+            val spacing = 7.dp.roundToPx()
+            val revealedWidth = if (iconWithLabel) ((label.width + spacing) * reveal).roundToInt() else 0
+            val iconStart = (width - glyph.width - revealedWidth) / 2
+            glyph.placeRelative(iconStart, (height - glyph.height) / 2)
+            val labelStart = if (iconWithLabel) iconStart + glyph.width + spacing else (width - label.width) / 2
+            label.placeRelative(labelStart, (height - label.height) / 2)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit) {
     val nav = rememberNavController()
@@ -94,33 +197,21 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
         }
     }
     val tabs = remember { listOf("Gallery", "Organize", "Library") }
-    val haptic = LocalHapticFeedback.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val currentTab by rememberUpdatedState(route)
-    var gliding by remember { mutableStateOf(false) }
-    LaunchedEffect(s.navigate) {
-        s.navigate?.let { open(it); vm.navigated() }
+    LaunchedEffect(s.filter) {
+        s.filter?.let {
+            nav.navigate("Browse/${android.net.Uri.encode(it)}") { launchSingleTop = true }
+            vm.consumeFilter()
+        }
     }
     var currentKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<ViewerSession?>(null) }
-    val backdrop = rememberGraphicsLayer()
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var barOrigin by remember { mutableStateOf(Offset.Zero) }
-    val floating = s.org.floatingTabs
-    val glass = !floating && android.os.Build.VERSION.SDK_INT >= 31 && !androidx.compose.ui.platform.LocalInspectionMode.current
     Box(Modifier.fillMaxSize().coveredByOverlay(viewer != null)) {
-        NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize()
-            .onGloballyPositioned { origin = it.positionInRoot() }
-            .drawWithContent {
-                if (glass) {
-                    backdrop.record { this@drawWithContent.drawContent() }
-                    drawLayer(backdrop)
-                } else drawContent()
-            },
+        NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize(),
             enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 } },
             exitTransition = { fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .97f) },
-            popEnterTransition = { fadeIn(tween(200)) + scaleIn(tween(220), initialScale = .97f) },
-            popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { it / 10 } }
+            popEnterTransition = { fadeIn(tween(190)) + scaleIn(tween(250), initialScale = .91f) },
+            popExitTransition = { fadeOut(tween(225)) + scaleOut(tween(250), targetScale = .82f) +
+                slideOutHorizontally(tween(250)) { it / 8 } }
         ) {
             composable("Gallery") {
                 Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null) { items, page, anchor ->
@@ -129,111 +220,34 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                 }
             }
             composable("Organize") {
-                Organize(s, vm) { pool ->
+                Organize(s, vm, openTrash = { nav.navigate("PendingTrash") { launchSingleTop = true } }) { pool ->
                     viewer = ViewerSession(pool.shuffled(), 0, null)
                 }
             }
             composable("Library") { LibraryScreen(s, vm) }
-        }
-        AnimatedVisibility(s.selected.isEmpty() && !(route == "Organize" && s.org.review.active),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 12.dp),
-            enter = slideInVertically(tween(210)) { it } + fadeIn(),
-            exit = slideOutVertically(tween(150)) { it } + fadeOut()) {
-            val c = MaterialTheme.colorScheme
-            val shape = CircleShape
-            Box(Modifier.widthIn(max = if (floating) 328.dp else 410.dp)
-                .fillMaxWidth(if (floating) .92f else 1f).height(68.dp)
-                .graphicsLayer { shadowElevation = 9.dp.toPx(); this.shape = shape }
-                .clip(shape)
-                .onGloballyPositioned { barOrigin = it.positionInRoot() }
-                .pointerInput(nav, rtl, floating) {
-                    var last = ""
-                    fun glide(x: Float) {
-                        val fraction = if (rtl) 1f - x / size.width else x / size.width
-                        // The expanded tab occupies two slots. Re-evaluate after each switch
-                        // so the thumb stays inside the tab it just entered.
-                        val index = if (floating) {
-                            val active = tabs.indexOf(last).coerceAtLeast(0)
-                            val slot = (fraction * 4).toInt().coerceIn(0, 3)
-                            if (slot > active) slot - 1 else slot
-                        } else (fraction * tabs.size).toInt().coerceIn(tabs.indices)
-                        val target = tabs[index]
-                        if (target != last) {
-                            last = target
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            open(target)
-                        }
-                    }
-                    try {
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = {
-                                gliding = true
-                                last = currentTab
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                glide(it.x)
-                            },
-                            onDragCancel = { gliding = false },
-                            onDragEnd = { gliding = false }
-                        ) { change, _ ->
-                            change.consume()
-                            glide(change.position.x)
-                        }
-                    } finally { gliding = false }
-                }) {
-                if (floating) {
-                    FloatingTabs(tabs, route, gliding, ::open)
-                    return@Box
+            composable("PendingTrash") {
+                PendingTrash(s, vm) { nav.popBackStack() }
+            }
+            composable("Browse/{filter}") { entry ->
+                val filter = requireNotNull(entry.arguments?.getString("filter"))
+                val tag = filter.startsWith("#")
+                val shots = remember(s.items, filter, s.org.tags) {
+                    if (tag) s.items.filter { filter.drop(1) in s.org.tags[it.key].orEmpty() }
+                    else s.items.filter { it.path == filter }
                 }
-                if (glass && android.os.Build.VERSION.SDK_INT >= 31) {
-                    val density = LocalDensity.current
-                    val effect = remember(density) {
-                        val radius = with(density) { 18.dp.toPx() }
-                        BlurEffect(radius, radius, TileMode.Clamp)
-                    }
-                    Box(Modifier.matchParentSize().graphicsLayer {
-                        renderEffect = effect
-                    }.drawWithContent {
-                        val delta = origin - barOrigin
-                        translate(delta.x, delta.y) { drawLayer(backdrop) }
-                    })
-                }
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-                    c.surfaceContainerHigh.copy(if (glass) .68f else .94f),
-                    c.surface.copy(if (glass) .84f else .96f)))))
-                BoxWithConstraints(Modifier.fillMaxSize().padding(5.dp)) {
-                    val width = maxWidth / tabs.size
-                    val position by animateFloatAsState(tabs.indexOf(route).coerceAtLeast(0).toFloat(),
-                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass tab")
-                    val stretch by animateFloatAsState(if (gliding) 1.1f else 1f,
-                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "Glass stretch")
-                    Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((width.toPx() * position).toInt(), 0) }
-                        .width(width).fillMaxHeight()
-                        .graphicsLayer { scaleX = stretch; scaleY = 1f + (stretch - 1f) * .55f }.clip(shape)
-                        .background(Brush.verticalGradient(listOf(c.primary.copy(.42f), c.primary.copy(.19f)))))
-                    Row(Modifier.fillMaxSize().selectableGroup()) {
-                        for (name in tabs) {
-                            val active = route == name
-                            val ink by animateColorAsState(if (active) Color.White else c.onSurface,
-                                label = "Tab contrast")
-                            Column(Modifier.weight(1f).fillMaxHeight().clip(shape)
-                                .selectable(active, role = Role.Tab, onClick = { if (!active) open(name) }),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center) {
-                                CompositionLocalProvider(LocalContentColor provides ink) {
-                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                        when (name) {
-                                            "Gallery" -> Icon(painterResource(R.drawable.shift_mono), null, Modifier.requiredSize(40.dp))
-                                            "Organize" -> Icon(Icons.Rounded.Shuffle, null)
-                                            else -> Icon(painterResource(R.drawable.folder), null)
-                                        }
-                                    }
-                                    Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
+                val title = if (tag) filter else s.root?.label(filter).orEmpty()
+                Gallery(s.copy(items = shots), vm, ask, settings, if (viewer == null) currentKey else null,
+                    libraryTitle = title, up = { nav.popBackStack() }) { items, page, anchor ->
+                    currentKey = items[page].key
+                    viewer = ViewerSession(items, page, anchor)
                 }
             }
+        }
+        AnimatedVisibility(route in tabs && s.selected.isEmpty() && !(route == "Organize" && s.org.review.active),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 6.dp, vertical = 12.dp),
+            enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
+            exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }) {
+            FloatingTabs(tabs, route, ::open)
         }
     }
     viewer?.let { session ->
@@ -248,7 +262,13 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                 vm.destinations(true)
             }) else null,
             editTags = { vm.editTags(listOf(it)) },
-            mark = { item, marked -> vm.mark(listOf(item), marked) })
+            mark = { item, marked -> vm.mark(listOf(item), marked) },
+            notes = s.org.notes,
+            updateNotes = { item, list ->
+                vm.change { org ->
+                    org.copy(notes = if (list.isEmpty()) org.notes - item.key else org.notes + (item.key to list))
+                }
+            })
     }
 }
 
@@ -287,16 +307,21 @@ fun RestorePanel(restore: Restore, vm: GalleryViewModel) {
         Text("${restore.matched} matched  ·  ${restore.missing} unavailable  ·  ${restore.choices.size - next} to review",
             Modifier.padding(16.dp))
         if (match == null) {
-            Text("Merge tags and collections, and use the saved pins, colors and grid size. Images and pending actions stay untouched.",
+            Text("Merge tags, notes and collections, and use the saved pins, colors and grid size. Images and pending actions stay untouched.",
                 Modifier.padding(16.dp))
             ActionButton({ vm.finishRestore(result) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Text("Merge metadata") }
         } else {
-            Text("Choose an image for ${match.labels.joinToString()} or skip it.", Modifier.padding(horizontal = 16.dp))
+            val metadata = (match.labels + listOfNotNull(if (match.notes.isEmpty()) null else "${match.notes.size} note(s)")).joinToString()
+            Text("Choose an image for $metadata or skip it.", Modifier.padding(horizontal = 16.dp))
             TextButton({ next++ }) { Text("Skip this match") }
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(match.candidates) { item ->
                     Row(Modifier.fillMaxWidth().clickable {
-                        result = result.copy(tags = result.tags + (item.key to (result.tags[item.key].orEmpty() + match.labels)))
+                        result = result.copy(
+                            tags = if (match.labels.isEmpty()) result.tags else result.tags +
+                                (item.key to (result.tags[item.key].orEmpty() + match.labels)),
+                            notes = if (match.notes.isEmpty()) result.notes else result.notes +
+                                (item.key to (result.notes[item.key].orEmpty() + match.notes).distinct()))
                         next++
                     }.padding(12.dp)) {
                         AsyncImage(item.uri, null, Modifier.size(64.dp))
