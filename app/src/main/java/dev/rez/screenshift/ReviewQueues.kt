@@ -41,14 +41,12 @@ private fun trashEstimate(items: List<Shot>, marked: Int): String {
 }
 
 @Composable
-fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit) {
-    val items = remember(s.items, s.org.trash) { s.items.filter { it.key in s.org.trash } }
-    val count = s.org.trash.size
+fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit, includeTrash: Boolean = true) {
     val c = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (s.org.moves.isNotEmpty()) {
             Surface(onClick = moves, color = c.secondaryContainer,
-                shape = if (count == 0) RoundedCornerShape(24.dp) else RoundedCornerShape(24.dp, 24.dp, 8.dp, 8.dp)) {
+                shape = if (!includeTrash) RoundedCornerShape(24.dp) else RoundedCornerShape(24.dp, 24.dp, 8.dp, 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(painterResource(R.drawable.folder), null)
@@ -57,8 +55,17 @@ fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit) {
                 }
             }
         }
-        Surface(onClick = trash, color = c.surfaceContainerHigh,
-            shape = if (s.org.moves.isEmpty()) RoundedCornerShape(24.dp) else RoundedCornerShape(8.dp, 8.dp, 24.dp, 24.dp)) {
+        if (includeTrash) TrashShortcut(s, trash, joined = s.org.moves.isNotEmpty())
+    }
+}
+
+@Composable
+internal fun TrashShortcut(s: GalleryState, trash: () -> Unit, joined: Boolean = false) {
+    val items = remember(s.items, s.org.trash) { s.items.filter { it.key in s.org.trash } }
+    val count = s.org.trash.size
+    val c = MaterialTheme.colorScheme
+    Surface(onClick = trash, color = c.surfaceContainerHigh,
+            shape = if (!joined) RoundedCornerShape(24.dp) else RoundedCornerShape(8.dp, 8.dp, 24.dp, 24.dp)) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Rounded.DeleteOutline, null, tint = c.error)
@@ -68,7 +75,6 @@ fun ReviewQueues(s: GalleryState, moves: () -> Unit, trash: () -> Unit) {
                 }
                 Icon(Icons.Rounded.ArrowForward, null)
             }
-        }
     }
 }
 
@@ -128,9 +134,9 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Hint("Back to Organize") {
+            Hint("Back") {
                 FilledTonalIconButton(close) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Organize")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                 }
             }
             Text("Pending trash", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
@@ -142,7 +148,7 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
                 Text("Nothing pending", Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineSmall)
                 Text("Screenshots you mark for trash will appear here.", Modifier.padding(vertical = 10.dp),
                     style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-                FilledTonalButton(close) { Text("Back to Organize") }
+                FilledTonalButton(close) { Text("Done") }
             }
         } else {
             LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxWidth().weight(1f),
@@ -212,18 +218,21 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
                 Surface(shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = c.surfaceContainer) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (selected.isEmpty()) "Select screenshots to keep or move to trash."
+                        val whole = selected.isEmpty()
+                        val targets = if (whole) marked.take(2000) else batch
+                        Text(if (whole && marked.size > 2000) "First 2,000 ready for review"
+                            else if (whole) "Choose individual screenshots above or review all."
                             else "${trashEstimate(batch, batch.size)} selected · Keep clears the mark.",
                             style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilledTonalButton({ vm.mark(batch, false); picked = emptySet() },
-                                Modifier.weight(1f).heightIn(min = 52.dp), enabled = canAct && batch.isNotEmpty(),
-                                contentPadding = PaddingValues(6.dp)) { Text("Keep") }
-                            Button({ vm.confirmTrash(selected) }, Modifier.weight(1.6f).heightIn(min = 52.dp),
-                                enabled = batch.isNotEmpty() && canAct && s.access == Access.Full,
+                            FilledTonalButton({ vm.mark(targets, false); picked = emptySet() },
+                                Modifier.weight(1f).heightIn(min = 52.dp), enabled = canAct,
+                                contentPadding = PaddingValues(6.dp)) { Text(if (whole && marked.size <= 2000) "Keep all" else "Keep ${targets.size}") }
+                            Button({ vm.confirmTrash(targets.mapTo(linkedSetOf(), Shot::key)) }, Modifier.weight(1.6f).heightIn(min = 52.dp),
+                                enabled = canAct && s.access == Access.Full,
                                 contentPadding = PaddingValues(6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = c.errorContainer, contentColor = c.onErrorContainer)) {
-                                Text("Move to trash")
+                                Text("Trash ${targets.size}…")
                             }
                         }
                     }

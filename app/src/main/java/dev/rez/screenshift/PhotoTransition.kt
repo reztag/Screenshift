@@ -65,7 +65,8 @@ fun PhotoLayer(close: () -> Unit, dim: () -> Float = { 1f },
         }
     }
     LaunchedEffect(Unit) { settle(1f) }
-    Box(Modifier.fillMaxSize().backSurface(closing, { progress.floatValue }, dismiss).pointerInput(Unit) { awaitPointerEventScope {
+    androidx.activity.compose.BackHandler(onBack = dismiss)
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope {
         while (true) awaitPointerEvent()
     } }) {
         Box(Modifier.matchParentSize().graphicsLayer {

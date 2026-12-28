@@ -1,7 +1,6 @@
 package dev.rez.screenshift
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -23,7 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.graphics.lerp
 import kotlin.math.roundToInt
 
 @Composable
@@ -79,30 +78,29 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
             Surface(shape = groupCorners(0, 2), color = c.surfaceContainerHigh) {
                 Column {
                     SettingsLine(Icons.Rounded.GridView, "Grid columns")
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                        .selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (count in 3..6) {
-                            val selected = s.org.columns == count
-                            val motion = MaterialTheme.motionScheme
-                            val emphasis by animateFloatAsState(if (selected) 1f else 0f,
-                                motion.fastSpatialSpec(), label = "Grid choice shape")
-                            val tint by animateColorAsState(if (selected) c.primary else c.surfaceContainerLow,
-                                motion.fastEffectsSpec(), label = "Grid choice fill")
-                            val ink by animateColorAsState(if (selected) c.onPrimary else c.onSurface,
-                                motion.fastEffectsSpec(), label = "Grid choice text")
-                            val corner = lerp(7.dp, 24.dp, emphasis.coerceIn(0f, 1f))
-                            val start = if (count == 3) 24.dp else corner
-                            val end = if (count == 6) 24.dp else corner
-                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(start, end, end, start)).background(tint)
-                                .selectable(selected, role = Role.RadioButton, onClick = {
-                                    if (!selected) vm.columns(count)
-                                })
-                                .semantics { contentDescription = "$count columns" }
-                                .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center) {
-                                Text(count.toString(), Modifier.clearAndSetSemantics {},
-                                    style = MaterialTheme.typography.titleMedium, color = ink)
+                    BoxWithConstraints(Modifier.fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                        .background(c.surfaceContainerLow, CircleShape).padding(4.dp)) {
+                        val slot = maxWidth / 4
+                        val position by animateFloatAsState((s.org.columns - 3).toFloat(),
+                            MaterialTheme.motionScheme.fastSpatialSpec(), label = "Grid column indicator")
+                        val x = position.coerceIn(0f, 3f)
+                        Box(Modifier.matchParentSize().wrapContentWidth(Alignment.Start)
+                            .offset(x = slot * x).width(slot).background(c.primary, CircleShape))
+                        Row(Modifier.fillMaxWidth().selectableGroup()) {
+                            for (count in 3..6) {
+                                val selected = s.org.columns == count
+                                val distance = kotlin.math.abs(x - (count - 3))
+                                val ink = lerp(c.onSurface, c.onPrimary, ((.62f - distance) / .24f).coerceIn(0f, 1f))
+                                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                                    .selectable(selected, role = Role.RadioButton, onClick = {
+                                        if (!selected) vm.columns(count)
+                                    })
+                                    .semantics { contentDescription = "$count columns" }
+                                    .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(count.toString(), Modifier.clearAndSetSemantics {},
+                                        style = MaterialTheme.typography.titleMedium, color = ink)
+                                }
                             }
                         }
                     }

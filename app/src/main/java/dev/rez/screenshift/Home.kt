@@ -184,17 +184,9 @@ private fun FloatingTabLabel(name: String, icon: ImageVector, ink: Color, reveal
     }
 }
 
-// Give each destination a real, opaque surface. Otherwise both screens' text
-// overlaps when NavHost lays out the previous destination during a back swipe.
 @Composable
-private fun AnimatedContentScope.Screen(content: @Composable () -> Unit) {
-    val rounding by transition.animateFloat(
-        transitionSpec = { tween(260, easing = LinearEasing) }, label = "Screen corners"
-    ) { if (it == EnterExitState.Visible) 0f else 32f }
-    Box(Modifier.fillMaxSize().graphicsLayer {
-        clip = rounding > 0f
-        if (clip) shape = RoundedCornerShape(rounding.dp)
-    }.background(MaterialTheme.colorScheme.surface)) { content() }
+private fun Screen(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { content() }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -222,19 +214,13 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
         NavHost(nav, startDestination = "Gallery", modifier = Modifier.fillMaxSize(),
             enterTransition = { fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 } },
             exitTransition = { fadeOut(tween(130)) + scaleOut(tween(180), targetScale = .97f) },
-            popEnterTransition = {
-                fadeIn(tween(155)) + scaleIn(tween(260, easing = LinearEasing), initialScale = .95f)
-            },
-            popExitTransition = {
-                // NavHost seeks these specs with Android's already-eased gesture progress.
-                scaleOut(tween(260, easing = LinearEasing), targetScale = .86f) +
-                    slideOutHorizontally(tween(260, easing = LinearEasing)) { it / 24 } +
-                    fadeOut(keyframes { durationMillis = 260; .80f at 204 })
-            }
+            popEnterTransition = { fadeIn(tween(180)) + scaleIn(tween(220), initialScale = .97f) },
+            popExitTransition = { fadeOut(tween(150)) + slideOutHorizontally(tween(200)) { it / 12 } }
         ) {
             composable("Gallery") {
                 Screen {
-                    Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null) { items, page, anchor ->
+                    Gallery(s, vm, ask, settings, if (viewer == null) currentKey else null,
+                        reviewTrash = { nav.navigate("PendingTrash") { launchSingleTop = true } }) { items, page, anchor ->
                         currentKey = items[page].key
                         viewer = ViewerSession(items, page, anchor)
                     }
@@ -261,7 +247,8 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
                 val title = if (tag) filter else s.root?.label(filter).orEmpty()
                 Screen {
                     Gallery(s.copy(items = shots), vm, ask, settings, if (viewer == null) currentKey else null,
-                        libraryTitle = title, up = { nav.popBackStack() }) { items, page, anchor ->
+                        libraryTitle = title, up = { nav.popBackStack() },
+                        reviewTrash = { nav.navigate("PendingTrash") { launchSingleTop = true } }) { items, page, anchor ->
                         currentKey = items[page].key
                         viewer = ViewerSession(items, page, anchor)
                     }

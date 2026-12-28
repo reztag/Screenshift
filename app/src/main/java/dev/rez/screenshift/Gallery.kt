@@ -1,6 +1,6 @@
 package dev.rez.screenshift
 
-import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.AnimatedContent
@@ -74,12 +74,20 @@ internal const val LAST_DENSITY = 6
 @Composable
 fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () -> Unit,
             restoreViewer: String? = null, libraryTitle: String? = null, up: () -> Unit = {},
-            openViewer: (List<Shot>, Int, GridAnchor) -> Unit = { _, _, _ -> }) {
+            reviewTrash: () -> Unit = {}, openViewer: (List<Shot>, Int, GridAnchor) -> Unit = { _, _, _ -> }) {
     val root = requireNotNull(s.root)
     val byKey = remember(s.items) { s.items.associateBy(Shot::key) }
     val selectedItems = remember(byKey, s.selected) { s.selected.mapNotNull(byKey::get) }
     val selected = selectedItems.isNotEmpty()
     val allMarked = selected && selectedItems.all { it.key in s.org.trash }
+    var undoMarks by remember(root) { mutableStateOf<Set<String>>(emptySet()) }
+    var priorMoves by remember(root) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(undoMarks, selected) {
+        if (undoMarks.isNotEmpty()) {
+            if (!selected) delay(5000)
+            undoMarks = emptySet()
+        }
+    }
     val allowMove = s.access == Access.Full
     var previewKey by remember(root) { mutableStateOf<String?>(null) }
     val previewPage = previewKey?.let { key -> selectedItems.indexOfFirst { it.key == key } } ?: -1
@@ -182,22 +190,12 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
             if (page >= 0) openViewer(visible, page, anchor)
         }
     }
-    val retreat = remember { Animatable(0f) }
-    val returnSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val backScope = rememberCoroutineScope()
-    PredictiveBackHandler(previewPage < 0 && (selected || searchOpen || folder != null)) { events ->
-        try {
-            events.collect { retreat.snapTo(it.progress) }
-        } catch (cancelled: CancellationException) {
-            backScope.launch { retreat.animateTo(0f, returnSpec) }
-            throw cancelled
-        }
+    BackHandler(previewPage < 0 && (selected || searchOpen || folder != null)) {
         when {
             selected -> vm.clear()
             searchOpen -> { clearSearch(); searchOpen = false }
             else -> openFolder(null)
         }
-        retreat.snapTo(0f)
     }
 
     val c = MaterialTheme.colorScheme
@@ -246,14 +244,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                 }
             }
             if (s.access == Access.Selected) LimitedAccess(ask, settings)
-            AnimatedContent(searchOpen, Modifier.graphicsLayer {
-                if (!selected && searchOpen) {
-                    alpha = 1f - .85f * retreat.value
-                    scaleX = 1f - .12f * retreat.value
-                    translationY = -size.height * .2f * retreat.value
-                    scaleY = scaleX
-                }
-            }, transitionSpec = {
+            AnimatedContent(searchOpen, transitionSpec = {
                 (fadeIn(tween(135)) togetherWith fadeOut(tween(80))).using(null)
             }, label = "Search controls") { expanded ->
                 if (expanded) {
@@ -296,9 +287,6 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     if (libraryTitle != null) {
                         Text(visible.size.toString(), color = c.primary, style = MaterialTheme.typography.labelLarge)
                     } else Surface(onClick = { pickingFolder = true },
-                        modifier = Modifier.graphicsLayer {
-                            if (!selected && !searchOpen) alpha = 1f - .55f * retreat.value
-                        },
                         shape = CircleShape,
                         color = if (folder == null) c.surfaceContainerHigh else c.tertiaryContainer) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -384,10 +372,7 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     }
                 }
             }
-            AnimatedVisibility(visible = selected, modifier = Modifier.fillMaxWidth().graphicsLayer {
-                    translationY = size.height * retreat.value * .88f
-                    alpha = 1f - retreat.value * .88f
-                },
+            AnimatedVisibility(visible = selected, modifier = Modifier.fillMaxWidth(),
                 enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it },
                 exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it }
             ) {
@@ -397,10 +382,36 @@ fun Gallery(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: ()
                     remove = vm::deselect,
                     move = if (allowMove) ({ vm.destinations(true) }) else null,
                     tag = { vm.editTags(selectedItems) },
-                    mark = { vm.mark(selectedItems, !allMarked) },
+                    mark = {
+                        if (!allMarked) {
+                            undoMarks = s.selected - s.org.trash
+                            priorMoves = s.org.moves.filterKeys { it in undoMarks }
+                        }
+                        vm.mark(selectedItems, !allMarked)
+                        vm.clear()
+                    },
                     marked = allMarked
                 )
             }
+        }
+        if (!selected && undoMarks.isNotEmpty()) {
+            Snackbar(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(bottom = if (libraryTitle == null) 80.dp else 0.dp),
+                action = {
+                    Row {
+                        TextButton({
+                            val keys = undoMarks
+                            vm.change { org ->
+                                val restore = priorMoves.filterKeys { it in org.trash && it !in org.moves }
+                                org.copy(trash = org.trash - keys, moves = org.moves + restore)
+                            }
+                            undoMarks = emptySet()
+                        }) { Text("Undo", color = c.inversePrimary) }
+                        TextButton({ undoMarks = emptySet(); reviewTrash() }) {
+                            Text("Review", color = c.inversePrimary)
+                        }
+                    }
+                }) { Text("${undoMarks.size} marked for trash") }
         }
     }
 

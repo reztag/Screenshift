@@ -232,21 +232,10 @@ fun ScreenshotViewer(
                 }
             }
         }
-        var cancelProgress by remember { mutableFloatStateOf(0f) }
-        androidx.activity.compose.PredictiveBackHandler(placing) { events ->
-            try {
-                events.collect { cancelProgress = it.progress }
-                placing = false
-            } finally {
-                cancelProgress = 0f
-            }
-        }
+        androidx.activity.compose.BackHandler(placing) { placing = false }
         if (placing) {
             // Keep the entire image available for placement, including the area behind the hint.
-            Box(Modifier.align(Alignment.TopCenter).padding(10.dp).graphicsLayer {
-                alpha = 1f - cancelProgress
-                translationY = -size.height * cancelProgress
-            }) {
+            Box(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
                 Text("Tap to pin a note · Back to cancel",
                     Modifier.background(MaterialTheme.colorScheme.tertiaryContainer, CircleShape)
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -295,9 +284,9 @@ private fun NotePin(number: Int) {
     val shape = MaterialShapes.Cookie9Sided.toShape()
     Surface(shape = shape, shadowElevation = 3.dp, border = BorderStroke(1.5.dp, c.surface),
         color = c.tertiary, contentColor = c.onTertiary) {
-        Box(Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp).padding(horizontal = 5.dp),
+        Box(Modifier.sizeIn(minWidth = 40.dp, minHeight = 40.dp).padding(horizontal = 5.dp),
             contentAlignment = Alignment.Center) {
-            Text(number.toString(), style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            Text(number.toString(), style = MaterialTheme.typography.titleMedium, maxLines = 1,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Black)
         }
     }

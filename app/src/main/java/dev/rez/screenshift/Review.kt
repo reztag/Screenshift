@@ -174,6 +174,7 @@ private fun ReviewHome(
         .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Organize", style = MaterialTheme.typography.displaySmall)
+        if (s.org.trash.isNotEmpty()) TrashShortcut(s, showTrash)
         if (s.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (canResume) {
             val pass = s.org.review
@@ -261,10 +262,7 @@ private fun ReviewHome(
                 }
             }
         }
-        if (s.org.moves.isNotEmpty() || s.org.trash.isNotEmpty()) {
-            Text("Pending changes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
-            ReviewQueues(s, showMoves, showTrash)
-        }
+        if (s.org.moves.isNotEmpty()) ReviewQueues(s, showMoves, showTrash, includeTrash = false)
     }
 }
 
