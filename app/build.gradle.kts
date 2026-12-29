@@ -12,8 +12,8 @@ android {
         applicationId = "dev.rez.screenshift"
         minSdk = 30
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.0.5"
+        versionCode = 18
+        versionName = "1.0.6"
     }
     buildFeatures {
         compose = true

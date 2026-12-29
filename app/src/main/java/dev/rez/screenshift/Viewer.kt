@@ -42,6 +42,7 @@ import kotlin.math.min
 @Composable
 fun ScreenshotViewer(
     items: List<Shot>, initialPage: Int, anchor: GridAnchor?, root: Root, tags: Map<String,Set<String>>, marked: Set<String>,
+    random: Boolean = false,
     pageChanged: (String) -> Unit, close: () -> Unit, move: ((Shot) -> Unit)?, editTags: (Shot) -> Unit,
     mark: (Shot,Boolean) -> Unit,
     notes: Map<String, List<PhotoNote>>, updateNotes: (Shot, List<PhotoNote>) -> Unit
@@ -52,6 +53,26 @@ fun ScreenshotViewer(
         val key = items[pager.settledPage].key
         pageChanged(key)
         anchor?.follow(key, pager.settledPage)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val settleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(random) {
+        if (!random || items.size <= 1 || initialPage != 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(280)
+        if (pager.isScrollInProgress || pager.currentPage != 0) return@LaunchedEffect
+        val peek = with(density) { 44.dp.toPx() }
+        pager.scroll(MutatePriority.Default) {
+            var last = 0f
+            animate(0f, peek, animationSpec = tween(240, easing = FastOutSlowInEasing)) { value, _ ->
+                scrollBy(value - last)
+                last = value
+            }
+            kotlinx.coroutines.delay(90)
+            animate(last, 0f, animationSpec = settleSpec) { value, _ ->
+                scrollBy(value - last)
+                last = value
+            }
+        }
     }
     val ctx = LocalContext.current
     var controls by remember { mutableStateOf(true) }
@@ -76,6 +97,7 @@ fun ScreenshotViewer(
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }) {
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = zoom == 1f && !placing,
+                beyondViewportPageCount = if (random) 1 else 0,
                 key = { items[it].key }) { page ->
                 val item = items[page]
                 val current = item.key == shot.key
@@ -173,7 +195,8 @@ fun ScreenshotViewer(
                 }
             }
             androidx.compose.animation.AnimatedVisibility(showTools, Modifier.align(Alignment.TopCenter),
-                enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
+                enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 5 },
+                exit = fadeOut(tween(190)) + slideOutVertically(tween(190)) { -it / 5 }) {
                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
                     Color.Black.copy(.92f), Color.Black.copy(.7f), Color.Transparent)))
                     .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 30.dp),
@@ -189,7 +212,7 @@ fun ScreenshotViewer(
                             Column(Modifier.weight(1f, fill = false)) {
                                 Text(date(shot.time, "d MMM yyyy"), style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(date(shot.time, "HH:mm") + "  ·  ${pager.currentPage + 1} / ${items.size}",
+                                Text(date(shot.time, "HH:mm") + if (random) "  ·  Random" else "  ·  ${pager.currentPage + 1} / ${items.size}",
                                     style = MaterialTheme.typography.labelMedium, color = Color.White.copy(.86f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -218,7 +241,8 @@ fun ScreenshotViewer(
                 }
             }
             androidx.compose.animation.AnimatedVisibility(showTools, Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
+                enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 5 },
+                exit = fadeOut(tween(190)) + slideOutVertically(tween(190)) { it / 5 }) {
                 Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
                     Color.Transparent, Color.Black.copy(.73f)))).padding(top = 26.dp, bottom = 12.dp),
                     contentAlignment = Alignment.Center) {

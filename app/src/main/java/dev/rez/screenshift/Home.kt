@@ -44,7 +44,7 @@ import coil3.compose.AsyncImage
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor?)
+private data class ViewerSession(val items: List<Shot>, val page: Int, val anchor: GridAnchor?, val random: Boolean = false)
 
 private fun tabEmphasis(index: Int, position: Float) = (1f - abs(index - position)).coerceAtLeast(0f)
 
@@ -231,7 +231,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
             composable("Organize") {
                 Screen {
                     Organize(s, vm, openTrash = { nav.navigate("PendingTrash") { launchSingleTop = true } }) { pool ->
-                        viewer = ViewerSession(pool.shuffled(), 0, null)
+                        viewer = ViewerSession(pool.shuffled(), 0, null, random = true)
                     }
                 }
             }
@@ -271,6 +271,7 @@ fun Home(s: GalleryState, vm: GalleryViewModel, ask: () -> Unit, settings: () ->
     }
     viewer?.let { session ->
         ScreenshotViewer(session.items, session.page, session.anchor, s.root ?: return, s.org.tags, s.org.trash,
+            random = session.random,
             close = { currentKey = null; viewer = null },
             pageChanged = { if (session.anchor != null) currentKey = it },
             move = if (s.access == Access.Full) ({ item ->

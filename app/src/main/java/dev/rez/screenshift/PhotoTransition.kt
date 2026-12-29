@@ -14,6 +14,14 @@ import kotlinx.coroutines.launch
 
 internal fun Shot.thumbnailKey() = "thumb:$key:$generation"
 
+@Composable
+internal fun Shot.thumbnailRequest(): coil3.request.ImageRequest {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(key, generation) {
+        coil3.request.ImageRequest.Builder(context).data(uri).memoryCacheKey(thumbnailKey()).build()
+    }
+}
+
 class GridAnchor(private val grid: LazyGridState) {
     suspend fun follow(key: String, index: Int) {
         val layout = grid.layoutInfo

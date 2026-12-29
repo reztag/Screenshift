@@ -151,6 +151,7 @@ private fun ColumnScope.MonthChooser(months: Map<YearMonth?, Int>, total: Int, t
     }
     val current = months.entries.lastOrNull { it.value <= top }?.key
     val years = remember(months) { months.keys.mapNotNull { it?.year }.distinct().sortedDescending() }
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val c = MaterialTheme.colorScheme
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -192,7 +193,7 @@ private fun ColumnScope.MonthChooser(months: Map<YearMonth?, Int>, total: Int, t
                                     Column(Modifier.heightIn(min = 68.dp).padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center) {
-                                        Text(month.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                                        Text(month.month.getDisplayName(TextStyle.SHORT, locale),
                                             style = MaterialTheme.typography.titleMedium,
                                             color = if (index == null) c.onSurface.copy(.34f) else LocalContentColor.current)
                                         if (index != null) Text(counts.getValue(month).toString(),

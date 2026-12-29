@@ -18,6 +18,7 @@ data class MoveOutcome(val moved: Int, val destinations: List<String>, val skipp
 data class GalleryState(
     val access: Access = Access.Denied,
     val loading: Boolean = true,
+    val hasSavedRoot: Boolean = false,
     val root: Root? = null,
     val picking: Boolean = false,
     val choices: List<Choice> = emptyList(),
@@ -65,7 +66,11 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                 activity = old.activity, message = if (old.awaiting) "Photo access changed. Move cancelled." else null)
         }
         if (access == Access.Denied) {
-            data.update { it.copy(loading = false) }
+            scan?.cancel()
+            scan = viewModelScope.launch {
+                val returning = runCatching { withContext(Dispatchers.IO) { repo.savedRoot() != null } }.getOrDefault(false)
+                data.update { it.copy(loading = false, hasSavedRoot = returning) }
+            }
             return
         }
         if (watch == null) {

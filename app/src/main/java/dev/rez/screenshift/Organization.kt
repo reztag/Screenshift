@@ -15,8 +15,9 @@ data class Org(
     val columns: Int = 4,
     val hue: Int? = null,
     val black: Boolean = false,
-    // Read snapshots from 0.5.3, including those with the old tabs switch enabled.
+    // Read snapshots from earlier builds cleanly.
     private val floatingTabs: Boolean = false,
+    private val reviewBarGrid: Boolean = false,
     val notes: Map<String, List<PhotoNote>> = emptyMap(),
     val tags: Map<String, Set<String>> = emptyMap(),
     val tagColors: Map<String, Int> = emptyMap(),

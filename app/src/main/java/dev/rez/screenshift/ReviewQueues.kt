@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 
 @Composable
-private fun trashEstimate(items: List<Shot>, marked: Int): String {
+internal fun trashEstimate(items: List<Shot>, marked: Int): String {
     val estimate = remember(items) { items.sumOf { (it.bytes ?: 0L).coerceAtLeast(0L) } }
     val size = Formatter.formatShortFileSize(LocalContext.current, estimate)
     return if (items.count { it.bytes != null } == marked) size
@@ -90,7 +90,7 @@ internal fun ConfirmTrash(batch: List<Shot>, cancel: () -> Unit, proceed: () -> 
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     batch.take(3).forEach { shot ->
-                        AsyncImage(shot.uri, null, Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
+                        AsyncImage(shot.thumbnailRequest(), null, Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop)
                     }
                     if (batch.size > 3) {
@@ -194,7 +194,7 @@ fun PendingTrash(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(c.primaryContainer)) {
                         Surface({ preview = shot.key }, Modifier.fillMaxSize().padding(inset.coerceAtLeast(0.dp)),
                             shape = RoundedCornerShape(15.dp), color = c.surfaceContainerHigh) {
-                            AsyncImage(shot.uri, "Preview ${shot.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            AsyncImage(shot.thumbnailRequest(), "Preview ${shot.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         }
                         Box(Modifier.align(Alignment.TopEnd)) {
                             Hint(if (checked) "Deselect" else "Select") {
@@ -372,7 +372,7 @@ fun PendingMoves(s: GalleryState, root: Root, vm: GalleryViewModel, close: () ->
                 Surface(shape = RoundedCornerShape(18.dp), color = c.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AsyncImage(shot.uri, null, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+                        AsyncImage(shot.thumbnailRequest(), null, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
                             contentScale = ContentScale.Crop)
                         Column(Modifier.weight(1f)) {
                             Text(root.label(target), style = MaterialTheme.typography.titleMedium,

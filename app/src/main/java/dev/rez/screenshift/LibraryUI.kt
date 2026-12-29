@@ -27,6 +27,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.core.content.edit
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -70,7 +75,7 @@ fun LibraryScreen(s: GalleryState, vm: GalleryViewModel, openSettings: () -> Uni
     var showGrid by remember(layoutPrefs) { mutableStateOf(layoutPrefs.getBoolean("collections_grid", false)) }
     LibraryContent(s, vm, showGrid, openSettings) {
         showGrid = !showGrid
-        layoutPrefs.edit().putBoolean("collections_grid", showGrid).apply()
+        layoutPrefs.edit { putBoolean("collections_grid", showGrid) }
     }
 }
 
@@ -120,16 +125,26 @@ internal fun LibraryContent(s: GalleryState, vm: GalleryViewModel, showGrid: Boo
                 FilledTonalIconButton(openSettings) { Icon(Icons.Rounded.Settings, "Library settings") }
             }
         }
-        BoxWithConstraints(
+        Box(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                .clip(CircleShape).background(colors.surfaceContainerHigh).selectableGroup()
+                .clip(CircleShape).background(colors.surfaceContainerHigh)
+                .drawBehind {
+                    val tabWidth = size.width / 2f
+                    val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val pad = 4.dp.toPx()
+                    val stretch = 8.dp.toPx() * (4f * progress * (1f - progress))
+                    val x = tabWidth * progress + pad - stretch / 2f
+                    val pillWidth = (tabWidth - pad * 2f + stretch).coerceAtLeast(0f)
+                    val pillHeight = (size.height - pad * 2f).coerceAtLeast(0f)
+                    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - x - pillWidth else x
+                    drawRoundRect(
+                        color = colors.secondaryContainer,
+                        topLeft = Offset(left, pad),
+                        size = Size(pillWidth, pillHeight),
+                        cornerRadius = CornerRadius(pillHeight / 2f)
+                    )
+                }.selectableGroup()
         ) {
-            val tabWidth = maxWidth / 2
-            val progress = (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
-            val stretch = 8.dp * (4f * progress * (1f - progress))
-            Box(Modifier.offset(x = tabWidth * progress + 4.dp - stretch / 2)
-                .width(tabWidth - 8.dp + stretch).height(44.dp)
-                .padding(vertical = 4.dp).background(colors.secondaryContainer, CircleShape))
             Row(Modifier.fillMaxWidth()) {
                 listOf("Collections", "Tags").forEachIndexed { index, label ->
                     val selected = pager.currentPage == index
@@ -385,7 +400,7 @@ private fun CollectionCover(cover: Shot?, modifier: Modifier) {
     Box(modifier.background(colors.surfaceContainerHigh), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.folder), null, Modifier.fillMaxSize(.68f), tint = colors.tertiary)
         if (cover != null) {
-            AsyncImage(cover.uri, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            AsyncImage(cover.thumbnailRequest(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
         }
     }
 }

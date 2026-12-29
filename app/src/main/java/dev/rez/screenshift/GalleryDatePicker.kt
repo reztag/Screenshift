@@ -141,7 +141,7 @@ internal fun GalleryDatePicker(
 @Composable
 private fun MonthDays(month: YearMonth, today: LocalDate, from: LocalDate?, through: LocalDate?,
     select: (LocalDate) -> Unit) {
-    val locale = Locale.getDefault()
+    val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
     val firstWeekday = WeekFields.of(locale).firstDayOfWeek
     val offset = (month.atDay(1).dayOfWeek.value - firstWeekday.value + 7) % 7
     val c = MaterialTheme.colorScheme

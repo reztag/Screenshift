@@ -1,5 +1,6 @@
 package dev.rez.screenshift
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
@@ -11,8 +12,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,12 +26,16 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.lerp
+import androidx.core.net.toUri
 import kotlin.math.roundToInt
+
+private const val GITHUB_REPO_URL = "https://github.com/reztag/Screenshift"
 
 @Composable
 internal fun LibrarySettings(s: GalleryState, vm: GalleryViewModel, close: () -> Unit) {
@@ -132,9 +138,36 @@ internal fun SettingsList(s: GalleryState, vm: GalleryViewModel, version: String
                 Icons.Rounded.Restore, 1) { close(); vm.restore() }
         }
         item {
-            Text("Screenshift  ·  Version $version", Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
-                color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            val context = LocalContext.current
+            Column(
+                Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, GITHUB_REPO_URL.toUri()))
+                        }
+                    },
+                    shape = CircleShape,
+                    color = c.secondaryContainer,
+                    contentColor = c.onSecondaryContainer
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Code, null, Modifier.size(16.dp))
+                        Text("Source on GitHub", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(14.dp))
+                    }
+                }
+                Text("Screenshift  ·  Version $version",
+                    color = c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
     }
 }
@@ -148,10 +181,11 @@ private fun SettingsHeading(label: String, first: Boolean = false) {
 
 @Composable
 private fun SettingToggle(title: String, icon: ImageVector, enabled: Boolean, index: Int,
+                          count: Int = 2, detail: String? = null,
                           extra: @Composable () -> Unit = {}, toggle: (Boolean) -> Unit) {
-    Surface(shape = groupCorners(index, 2), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = groupCorners(index, count), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
-            SettingsLine(icon, title, modifier = Modifier.toggleable(enabled, role = Role.Switch, onValueChange = toggle)) {
+            SettingsLine(icon, title, detail, modifier = Modifier.toggleable(enabled, role = Role.Switch, onValueChange = toggle)) {
                 Switch(enabled, onCheckedChange = null, thumbContent = if (enabled) {{
                     Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize))
                 }} else null)

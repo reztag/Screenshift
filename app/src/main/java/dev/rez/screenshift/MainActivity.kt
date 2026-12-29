@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                         when {
-                            s.access == Access.Denied && !s.loading -> Welcome(requested, ask, settings)
+                            s.access == Access.Denied && !s.loading -> Welcome(s.hasSavedRoot, requested, ask, settings)
                             s.root != null -> key(s.root) {
                                 Box(Modifier.fillMaxSize().coveredByOverlay(s.picking)) {
                                     Home(s, model, ask, settings)
@@ -135,30 +135,48 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Welcome(requested: Boolean, ask: () -> Unit, settings: () -> Unit) {
+fun Welcome(returning: Boolean, requested: Boolean, ask: () -> Unit, settings: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 26.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         PhotoPrints()
         Spacer(Modifier.height(22.dp))
-        Text("Screenshift", fontSize = 42.sp, lineHeight = 48.sp, fontWeight = FontWeight.Black,
-            letterSpacing = (-2).sp, textAlign = TextAlign.Center)
+        Text(
+            if (returning) "Photo access is off" else "Screenshift",
+            fontSize = if (returning) 32.sp else 42.sp,
+            lineHeight = if (returning) 38.sp else 48.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = if (returning) (-1).sp else (-2).sp,
+            textAlign = TextAlign.Center
+        )
         Spacer(Modifier.height(12.dp))
-        Text("Give your screenshots a home.", style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center)
-        Spacer(Modifier.height(24.dp))
-        Text("Allow all photos to find and move screenshots between folders. With selected photos, you can browse only.",
-            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 390.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(34.dp))
-        ActionButton(ask, Modifier.widthIn(max = 390.dp).fillMaxWidth().heightIn(min = 62.dp)) {
-            Text("Choose photo access", style = MaterialTheme.typography.titleMedium)
+        if (!returning) {
+            Text("Offline screenshot organizer.", style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center)
+            Spacer(Modifier.height(20.dp))
         }
-        if (requested) TextButton(settings) { Text("Open app settings") }
+        Text(
+            if (returning) {
+                "Allow photo access so Screenshift can read your screenshot folder again. Your folders, tags, and notes are still saved."
+            } else {
+                "Allow access to all photos to browse, sort, and move screenshots between folders. With selected photos, you can browse only."
+            },
+            style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 390.dp), color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(32.dp))
+        ActionButton(ask, Modifier.widthIn(max = 390.dp).fillMaxWidth().heightIn(min = 62.dp)) {
+            Text("Allow photo access", style = MaterialTheme.typography.titleMedium)
+        }
+        if (returning || requested) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(settings) { Text("Open app settings") }
+        }
         Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Lock, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text("On this device only. You approve each move.", style = MaterialTheme.typography.bodySmall)
+            Text("Offline only. No account, no tracking. You confirm every move.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

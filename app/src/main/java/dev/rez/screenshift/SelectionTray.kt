@@ -58,7 +58,7 @@ internal fun SelectionTray(
                     Box(Modifier.size(width = 68.dp, height = 60.dp)) {
                         Surface(onClick = { preview(shot) }, modifier = Modifier.matchParentSize(),
                             shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHigh) {
-                            AsyncImage(shot.uri, "Preview ${shot.name}", Modifier.fillMaxSize(),
+                            AsyncImage(shot.thumbnailRequest(), "Preview ${shot.name}", Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop)
                         }
                         Surface(onClick = { remove(shot) },
