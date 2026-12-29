@@ -9,3 +9,5 @@ local.properties
 *.keystore
 captures/
 .codex-attachments/
+SPEC.md
+PROGRESS.md
